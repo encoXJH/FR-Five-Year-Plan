@@ -95,6 +95,16 @@ function logDetail(row: AuditLogItem) {
   return buildAuditDetail(row)
 }
 
+const tableRef = ref<{ toggleRowExpansion: (row: AuditLogItem, expanded?: boolean) => void } | null>(null)
+
+/** 点击整行展开 / 收起详情（展开箭头与行内按钮除外） */
+function onRowClick(row: AuditLogItem, column: { type?: string } | null | undefined, event: Event): void {
+  if (column?.type === 'expand') return
+  const target = event.target as HTMLElement | null
+  if (target?.closest('button, a, .el-button')) return
+  tableRef.value?.toggleRowExpansion(row)
+}
+
 async function copyRequestId(requestId: string): Promise<void> {
   try {
     await navigator.clipboard.writeText(requestId)
@@ -238,10 +248,13 @@ useAutoRefresh(() => loadLogs(true), { intervalMs: 60_000 })
   </el-card>
 
   <el-card shadow="never">
-    <el-table v-loading="loading" :data="logs" border>
+    <el-table ref="tableRef" v-loading="loading" :data="logs" border @row-click="onRowClick">
       <el-table-column type="expand">
         <template #default="{ row }">
           <div class="log-detail">
+            <div class="detail-result" :class="{ 'is-failed': row.result === 'FAILED' }">
+              操作结果：{{ row.result === 'FAILED' ? `失败（${row.errorMessage ?? '原因未知'}）` : '成功' }}
+            </div>
             <div class="detail-summary">{{ logDetail(row).summary }}</div>
             <template v-if="logDetail(row).changes.length > 0">
               <div class="detail-title">具体变更</div>
@@ -288,6 +301,13 @@ useAutoRefresh(() => loadLogs(true), { intervalMs: 60_000 })
         <template #default="{ row }">
           <el-tag :type="['DELETE', 'UNLOCK', 'PERMISSION_CHANGE'].includes(row.action) ? 'danger' : 'primary'">
             {{ enumLabel('AuditAction', row.action, userStore.enums) }}
+          </el-tag>
+        </template>
+      </el-table-column>
+      <el-table-column label="结果" width="80" align="center">
+        <template #default="{ row }">
+          <el-tag :type="row.result === 'FAILED' ? 'danger' : 'success'">
+            {{ row.result === 'FAILED' ? '失败' : '成功' }}
           </el-tag>
         </template>
       </el-table-column>
@@ -356,6 +376,21 @@ useAutoRefresh(() => loadLogs(true), { intervalMs: 60_000 })
 
 .log-detail {
   padding: var(--space-3) var(--space-6);
+}
+
+:deep(.el-table__row) {
+  cursor: pointer;
+}
+
+.detail-result {
+  margin-bottom: var(--space-2);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--el-color-success);
+}
+
+.detail-result.is-failed {
+  color: var(--el-color-danger);
 }
 
 .detail-summary {

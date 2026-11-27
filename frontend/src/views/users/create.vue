@@ -65,6 +65,9 @@ const rules: FormRules = {
 }
 
 const staffOnly = computed(() => route.query.role === 'STAFF' && userStore.roles.includes('UNIT_OWNER'))
+const ownerStaffOnly = computed(() => userStore.roles.includes('UNIT_OWNER')
+  && !userStore.roles.includes('ADMIN') && !userStore.roles.includes('LEADER')
+  && !userStore.roles.includes('SCHOOL_OWNER'))
 const roleOptions = computed(() => staffOnly.value ? ['STAFF'] as Role[] : creatableRoles(userStore.roles))
 const isStaffCreation = computed(() => form.roles.includes('STAFF'))
 const adminStaffCreation = computed(() => isStaffCreation.value && userStore.roles.includes('ADMIN'))
@@ -310,6 +313,7 @@ onMounted(async () => {
             />
           </el-select>
           <div class="field-tip">干事不能与其他角色同时创建，且不能由纯干事账号创建。</div>
+          <div v-if="ownerStaffOnly" class="field-tip">学院负责人仅可创建干事账号，创建学院负责人须由平台管理员操作。</div>
         </el-form-item>
         <el-form-item
           v-if="adminStaffCreation"

@@ -88,7 +88,8 @@ public class UserController {
             description = "权限：user:create；初始密码 8–64 位；roles 至少一个并按创建人角色矩阵校验；登录名唯一")
     @PostMapping
     @PreAuthorize("hasAuthority('user:create')")
-    @AuditLog(action = "CREATE", resourceType = "user", resourceId = "#result.id")
+    @AuditLog(action = "CREATE", resourceType = "user", resourceId = "#result.id",
+            after = "{'name': #result.name, 'roles': #result.roles, 'unitName': #result.unitName, 'isEnabled': #result.isEnabled}")
     public SystemDtos.UserItem create(@Valid @RequestBody SystemDtos.UserCreateRequest request) {
         return userAdminService.create(request);
     }
@@ -161,6 +162,8 @@ public class UserController {
 
     @Operation(summary = "转换学院自管账号角色（敏感操作）",
             description = "权限：user:create，且当前用户必须为 UNIT_OWNER；仅限同学院纯 STAFF（归属本学院任意负责人即可）与本人创建且同学院的 UNIT_OWNER 互转；"
+                    + "非 ADMIN 负责人只能将 UNIT_OWNER 转为 STAFF，不能将干事提升为负责人（20004）；"
+                    + "转为 STAFF 时其未归档培训采集表自动移交同单元的操作负责人，操作人不在该单元时仍阻断；"
                     + "必须带 version 和 reason；存在有效负责人引用、任务或培训分配、下属干事、草稿/待审填报或在途调整时返回 40008；"
                     + "转换后更新 owner_user_id、吊销 refreshToken，历史业务记录不改写")
     @PutMapping("/staff/{userId}/roles")

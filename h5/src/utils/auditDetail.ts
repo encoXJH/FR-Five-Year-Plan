@@ -124,6 +124,8 @@ const FIELD_LABELS: Record<string, string> = {
   path: '路径',
   content: '内容',
   version: '版本号',
+  isEnabled: '是否启用',
+  phone: '手机号',
 }
 
 const ENUM_FIELDS: Record<string, string> = {
@@ -231,8 +233,11 @@ function formatValue(value: unknown): string {
 
 function formatFieldValue(field: string, value: unknown, row: AuditLogItem): string {
   if (value === undefined || value === null) return '（空）'
-  const enumKind = ENUM_FIELDS[field]
+  const enumKind = ENUM_FIELDS[field.split('.').pop() ?? field]
   if (enumKind && typeof value === 'string') return enumLabel(enumKind, value)
+  if (enumKind && Array.isArray(value) && value.every((item) => typeof item === 'string')) {
+    return value.map((item) => enumLabel(enumKind, item)).join('、')
+  }
   if (field === 'status' && typeof value === 'string') {
     const candidate = row.resourceType === 'indicator'
       ? 'IndicatorStatus'
@@ -358,8 +363,18 @@ export function actionText(row: AuditLogItem): string {
   return enumLabel('AuditAction', row.action)
 }
 
+function snapshotObjectName(raw: string | null): string | null {
+  const snapshot = parseAuditSnapshot(raw)
+  if (!isPlainObject(snapshot)) return null
+  for (const key of ['name', 'code', 'fileName', 'taskCode']) {
+    const value = snapshot[key]
+    if (typeof value === 'string' && value.trim()) return value.trim()
+  }
+  return null
+}
+
 function targetText(row: AuditLogItem): string {
-  const code = row.resourceCode ?? row.resourceId
+  const code = row.resourceCode ?? snapshotObjectName(row.after) ?? snapshotObjectName(row.before) ?? row.resourceId
   const label = resourceLabel(row.resourceType)
   return code ? `${label}「${code}」` : label
 }
@@ -382,8 +397,7 @@ function plainActionText(row: AuditLogItem): string {
   }
 }
 
-/** 生成展开详情：摘要 + 变更明细 / 创建删除内容，替代原始 JSON */
-export function buildAuditDetail(row: AuditLogItem): AuditDetail {
+function buildDetail(row: AuditLogItem): AuditDetail {
   const before = parseAuditSnapshot(row.before)
   const after = parseAuditSnapshot(row.after)
   const verb = actionText(row)
@@ -428,4 +442,13 @@ export function buildAuditDetail(row: AuditLogItem): AuditDetail {
     facts: [],
     note: '该操作未记录字段快照。',
   }
+}
+
+/** 生成展开详情：摘要 + 变更明细 / 创建删除内容，替代原始 JSON；失败操作在摘要中说明原因 */
+export function buildAuditDetail(row: AuditLogItem): AuditDetail {
+  const detail = buildDetail(row)
+  if (row.result === 'FAILED') {
+    detail.summary += `，失败：${row.errorMessage?.trim() || '原因未知'}`
+  }
+  return detail
 }

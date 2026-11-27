@@ -52,7 +52,7 @@ public class UserAdminService {
             "ADMIN", Set.of("ADMIN", "LEADER", "SCHOOL_OWNER", "UNIT_OWNER", "STAFF"),
             "LEADER", Set.of("LEADER", "SCHOOL_OWNER", "UNIT_OWNER"),
             "SCHOOL_OWNER", Set.of("SCHOOL_OWNER", "UNIT_OWNER"),
-            "UNIT_OWNER", Set.of("UNIT_OWNER", "STAFF"),
+            "UNIT_OWNER", Set.of("STAFF"),
             "STAFF", Set.of());
     private static final Set<String> SORT_FIELDS = Set.of("id", "username", "name", "last_login_at");
 

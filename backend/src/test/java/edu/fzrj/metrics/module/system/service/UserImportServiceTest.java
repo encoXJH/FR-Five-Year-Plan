@@ -120,9 +120,8 @@ class UserImportServiceTest {
                 assertEquals("@", data.getColumnStyle(i).getDataFormatString());
             }
             Sheet roles = workbook.getSheetAt(2);
-            assertEquals("UNIT_OWNER", roles.getRow(1).getCell(0).getStringCellValue());
-            assertEquals("STAFF", roles.getRow(2).getCell(0).getStringCellValue());
-            assertEquals(2, roles.getLastRowNum());
+            assertEquals("STAFF", roles.getRow(1).getCell(0).getStringCellValue());
+            assertEquals(1, roles.getLastRowNum());
             Sheet units = workbook.getSheetAt(3);
             assertEquals("01", units.getRow(1).getCell(0).getStringCellValue());
             assertEquals("数字金融产业学院", units.getRow(2).getCell(1).getStringCellValue());
@@ -231,14 +230,13 @@ class UserImportServiceTest {
         mockCreator("UNIT_OWNER", List.of(101L));
         when(orgUnitMapper.selectList(any())).thenReturn(List.of(
                 unit(101L, "01", "智能产业学院"), unit(102L, "02", "数字金融产业学院")));
-        when(orgUnitMapper.selectCount(any())).thenReturn(1L);
         when(sysUserMapper.selectList(any())).thenReturn(List.of());
 
         SystemDtos.UserImportPreviewResponse response = userImportService.preview(excel(List.of(
                 List.of("越权学院", "owner002", "", "UNIT_OWNER", "02", ""))));
 
         assertEquals(1, response.invalidRows());
-        assertTrue(response.rows().get(0).errors().stream().anyMatch(error -> error.contains("超出当前创建人的学院范围")));
+        assertTrue(response.rows().get(0).errors().stream().anyMatch(error -> error.contains("不能创建角色：UNIT_OWNER")));
     }
 
     @Test

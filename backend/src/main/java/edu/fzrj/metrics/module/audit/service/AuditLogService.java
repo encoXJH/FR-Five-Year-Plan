@@ -114,6 +114,8 @@ public class AuditLogService {
                             : user.name() + "(" + user.id() + ")")
                     .collect(Collectors.joining("、")));
             row.add(log.getReason() == null ? "" : log.getReason());
+            row.add("FAILED".equals(log.getResult()) ? "失败" : "成功");
+            row.add(log.getErrorMessage() == null ? "" : log.getErrorMessage());
             row.add(log.getClientType() == null ? "" : log.getClientType());
             row.add(log.getIp() == null ? "" : log.getIp());
             row.add(log.getRequestId() == null ? "" : log.getRequestId());
@@ -122,7 +124,7 @@ public class AuditLogService {
 
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         List<String> head = List.of("时间", "操作人", "操作人ID", "角色", "所属单元", "动作",
-                "资源类型", "资源ID", "资源编号", "变更前", "变更后", "相关干系人", "原因", "客户端", "IP", "请求ID");
+                "资源类型", "资源ID", "资源编号", "变更前", "变更后", "相关干系人", "原因", "结果", "失败原因", "客户端", "IP", "请求ID");
         try (ExcelWriter writer = EasyExcel.write(out).build()) {
             List<List<String>> headRows = head.stream().map(List::of).collect(Collectors.toList());
             writer.write(rows, EasyExcel.writerSheet("操作日志").head(headRows).build());
@@ -181,7 +183,7 @@ public class AuditLogService {
                         : new AuditLogDtos.UnitRef(log.getUnitId(), unit == null ? null : unit.getName()),
                 log.getAction(), log.getResourceType(), log.getResourceId(), log.getResourceCode(),
                 log.getBeforeJson(), log.getAfterJson(), stakeholdersOf(log, stakeholderMap), log.getReason(),
-                log.getClientType(), log.getIp(), log.getRequestId());
+                log.getClientType(), log.getIp(), log.getRequestId(), log.getResult(), log.getErrorMessage());
     }
 
     private List<UserRef> stakeholdersOf(AuditLog log, Map<Long, SysUser> stakeholderMap) {

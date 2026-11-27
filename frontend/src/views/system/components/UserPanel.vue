@@ -110,6 +110,12 @@ const editingManaged = computed(() => editing.value ? canManage(editing.value) :
 const editingRoleChanged = computed(() =>
   editingManaged.value && editing.value?.roles[0] !== form.role,
 )
+const editRoleOptions = computed(() => {
+  if (editingManaged.value && editing.value?.roles[0] === 'STAFF') {
+    return roleOptions.value.filter((option) => option.value === 'STAFF')
+  }
+  return roleOptions.value
+})
 const editingUnitOptions = computed(() => {
   if (!editingManaged.value) return units.value
   const ownUnitIds = [...(userStore.userInfo?.unitIds ?? userStore.dataScope?.unitIds ?? [])]
@@ -481,8 +487,9 @@ useAutoRefresh(() => load(true))
         </el-form-item>
         <el-form-item v-if="editingManaged" label="角色" required>
           <el-select v-model="form.role" style="width: 100%">
-            <el-option v-for="o in roleOptions" :key="o.value" :label="o.label" :value="o.value" />
+            <el-option v-for="o in editRoleOptions" :key="o.value" :label="o.label" :value="o.value" />
           </el-select>
+          <div class="field-tip">学院负责人仅可将负责人转为干事（其未归档培训采集表自动移交给您）；新增或提升学院负责人须由平台管理员操作。</div>
         </el-form-item>
         <el-form-item v-if="editingRoleChanged" label="调整原因" required>
           <el-input
@@ -597,6 +604,14 @@ useAutoRefresh(() => load(true))
 .readonly-text {
   color: var(--el-text-color-secondary);
   font-size: 12px;
+}
+
+.field-tip {
+  width: 100%;
+  margin-top: 4px;
+  color: var(--el-text-color-secondary);
+  font-size: 12px;
+  line-height: 20px;
 }
 
 .pagination-bar {

@@ -2,6 +2,8 @@ package edu.fzrj.metrics.common.audit;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import edu.fzrj.metrics.common.exception.BizException;
 import edu.fzrj.metrics.common.web.RequestIdFilter;
 import edu.fzrj.metrics.module.audit.mapper.AuditLogMapper;
 import edu.fzrj.metrics.security.LoginUser;
@@ -20,15 +22,21 @@ import org.springframework.expression.spel.standard.SpelExpressionParser;
 import org.springframework.expression.spel.support.StandardEvaluationContext;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
 
+import java.lang.reflect.Parameter;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Pattern;
 
 /**
  * 审计切面：@AuditLog 方法执行成功后写 audit_log（只追加，库层触发器禁改删）。
@@ -42,10 +50,15 @@ public class AuditLogAspect {
     private static final Set<String> USER_REFERENCE_FIELDS = Set.of(
             "owner", "owners", "applicant", "expectedApprover", "decidedBy", "submittedBy", "reviewer");
     private static final Set<String> USER_ID_FIELDS = Set.of("ownerId", "applicantId");
+    private static final Set<String> NO_FALLBACK_ACTIONS = Set.of("LOGIN", "EXPORT", "FILE_DOWNLOAD", "FILE_PREVIEW");
+    private static final Pattern SECRET_KEY = Pattern.compile("(?i)(password|passwd|secret|token|captcha|verification)");
+    private static final Pattern PHONE_KEY = Pattern.compile("(?i)(phone|mobile)");
+    private static final int FALLBACK_MAX_LENGTH = 4000;
 
     private final AuditLogMapper auditLogMapper;
     private final ObjectMapper objectMapper;
     private final TransactionTemplate transactionTemplate;
+    private final TransactionTemplate failureTransactionTemplate;
     private final ExpressionParser parser = new SpelExpressionParser();
     private final DefaultParameterNameDiscoverer nameDiscoverer = new DefaultParameterNameDiscoverer();
 
@@ -54,6 +67,10 @@ public class AuditLogAspect {
         this.auditLogMapper = auditLogMapper;
         this.objectMapper = objectMapper;
         this.transactionTemplate = new TransactionTemplate(transactionManager);
+        // 失败日志独立事务：业务回滚时审计仍留痕
+        TransactionTemplate failureTemplate = new TransactionTemplate(transactionManager);
+        failureTemplate.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        this.failureTransactionTemplate = failureTemplate;
     }
 
     @Around("@annotation(auditLogAnn)")
@@ -87,7 +104,19 @@ public class AuditLogAspect {
         } catch (Exception e) {
             log.error("审计变更前快照读取失败", e);
         }
-        Object result = joinPoint.proceed();
+        Object result;
+        try {
+            result = joinPoint.proceed();
+        } catch (Throwable failure) {
+            final Object failureSnapshot = beforeValue;
+            try {
+                failureTransactionTemplate.executeWithoutResult(status ->
+                        writeLog(joinPoint, auditLogAnn, null, context, failureSnapshot, failure));
+            } catch (Exception e) {
+                log.error("审计失败日志写入失败", e);
+            }
+            throw failure;
+        }
         if (deferredBefore) {
             ((StandardEvaluationContext) context).setVariable("result", result);
             try {
@@ -97,7 +126,7 @@ public class AuditLogAspect {
             }
         }
         try {
-            writeLog(joinPoint, auditLogAnn, result, context, beforeValue);
+            writeLog(joinPoint, auditLogAnn, result, context, beforeValue, null);
         } catch (Exception e) {
             log.error("审计日志写入失败", e);
         }
@@ -105,12 +134,16 @@ public class AuditLogAspect {
     }
 
     private void writeLog(ProceedingJoinPoint joinPoint, AuditLog ann, Object result,
-                          EvaluationContext context, Object beforeValue) {
+                          EvaluationContext context, Object beforeValue, Throwable failure) {
         edu.fzrj.metrics.module.audit.entity.AuditLog entity =
                 new edu.fzrj.metrics.module.audit.entity.AuditLog();
         entity.setOccurredAt(LocalDateTime.now());
         entity.setAction(ann.action());
         entity.setResourceType(ann.resourceType());
+        entity.setResult(failure == null ? "SUCCESS" : "FAILED");
+        if (failure != null) {
+            entity.setErrorMessage(errorMessageOf(failure));
+        }
 
         LoginUser loginUser = SecurityUtils.getLoginUserOrNull();
         if (loginUser != null) {
@@ -127,24 +160,41 @@ public class AuditLogAspect {
         ((StandardEvaluationContext) context).setVariable("result", result);
         ((StandardEvaluationContext) context).setVariable("before", beforeValue);
         if (!ann.resourceId().isBlank()) {
-            Object resourceId = parser.parseExpression(ann.resourceId()).getValue(context);
-            if (resourceId instanceof Number number) {
-                entity.setResourceId(number.longValue());
-            } else if (resourceId != null) {
-                entity.setResourceCode(String.valueOf(resourceId));
+            try {
+                Object resourceId = parser.parseExpression(ann.resourceId()).getValue(context);
+                if (resourceId instanceof Number number) {
+                    entity.setResourceId(number.longValue());
+                } else if (resourceId != null) {
+                    entity.setResourceCode(String.valueOf(resourceId));
+                }
+            } catch (Exception e) {
+                log.warn("审计资源 ID 读取失败：{}", ann.resourceId());
             }
         }
         if (!ann.reason().isBlank()) {
-            Object reason = parser.parseExpression(ann.reason()).getValue(context);
-            entity.setReason(reason == null ? null : String.valueOf(reason));
+            try {
+                Object reason = parser.parseExpression(ann.reason()).getValue(context);
+                entity.setReason(reason == null ? null : String.valueOf(reason));
+            } catch (Exception e) {
+                log.warn("审计原因读取失败：{}", ann.reason());
+            }
         }
         Object afterValue = null;
         if (!ann.before().isBlank()) {
             entity.setBeforeJson(toJson(beforeValue));
         }
-        if (!ann.after().isBlank()) {
-            afterValue = parser.parseExpression(ann.after()).getValue(context);
-            entity.setAfterJson(toJson(afterValue));
+        if (failure == null && !ann.after().isBlank()) {
+            try {
+                afterValue = parser.parseExpression(ann.after()).getValue(context);
+                entity.setAfterJson(toJson(afterValue));
+            } catch (Exception e) {
+                log.error("审计变更后快照读取失败", e);
+            }
+        }
+        // 未配置快照时兜底记录请求体（脱敏），让详情能展示「做了什么」
+        if (entity.getBeforeJson() == null && entity.getAfterJson() == null
+                && !NO_FALLBACK_ACTIONS.contains(ann.action())) {
+            entity.setAfterJson(requestBodySnapshot(joinPoint));
         }
         entity.setStakeholderIds(toJson(stakeholderIds(beforeValue, afterValue != null ? afterValue : result)));
 
@@ -228,18 +278,74 @@ public class AuditLogAspect {
         }
     }
 
-    /** 对象 → JSON 字符串（字符串原样返回，null 返回 null）；序列化失败时降级为 String.valueOf */
+    /** 对象 → JSON 字符串；统一脱敏密码 / 验证码 / 手机号（API 约定第 10 章）；序列化失败时降级为原文 */
     private String toJson(Object value) {
         if (value == null) {
             return null;
         }
-        if (value instanceof String s) {
-            return s;
-        }
         try {
-            return objectMapper.writeValueAsString(value);
+            JsonNode node = value instanceof String s ? objectMapper.readTree(s) : objectMapper.valueToTree(value);
+            return objectMapper.writeValueAsString(sanitize(node));
         } catch (Exception e) {
-            return String.valueOf(value);
+            return value instanceof String s ? s : String.valueOf(value);
         }
+    }
+
+    /** 请求体兜底快照：只取 @RequestBody 参数；过长或脱敏后为空则不记录 */
+    private String requestBodySnapshot(ProceedingJoinPoint joinPoint) {
+        MethodSignature signature = (MethodSignature) joinPoint.getSignature();
+        Parameter[] parameters = signature.getMethod().getParameters();
+        Object[] args = joinPoint.getArgs();
+        for (int i = 0; i < parameters.length && i < args.length; i++) {
+            if (args[i] != null && parameters[i].isAnnotationPresent(RequestBody.class)) {
+                String json = toJson(args[i]);
+                return json == null || json.length() > FALLBACK_MAX_LENGTH || "{}".equals(json) ? null : json;
+            }
+        }
+        return null;
+    }
+
+    private JsonNode sanitize(JsonNode node) {
+        if (node == null || node.isNull()) {
+            return node;
+        }
+        if (node.isArray()) {
+            for (JsonNode item : node) {
+                sanitize(item);
+            }
+            return node;
+        }
+        if (node.isObject()) {
+            ObjectNode object = (ObjectNode) node;
+            List<String> removals = new ArrayList<>();
+            Iterator<Map.Entry<String, JsonNode>> fields = object.fields();
+            while (fields.hasNext()) {
+                Map.Entry<String, JsonNode> field = fields.next();
+                String key = field.getKey();
+                if (SECRET_KEY.matcher(key).find()) {
+                    removals.add(key);
+                } else if (PHONE_KEY.matcher(key).find() && field.getValue().isTextual()) {
+                    object.put(key, maskPhone(field.getValue().asText()));
+                } else {
+                    sanitize(field.getValue());
+                }
+            }
+            removals.forEach(object::remove);
+        }
+        return node;
+    }
+
+    private static String maskPhone(String value) {
+        String text = value.trim();
+        return text.length() >= 7 ? text.substring(0, 3) + "****" + text.substring(text.length() - 4) : "****";
+    }
+
+    private static String errorMessageOf(Throwable failure) {
+        String message = failure instanceof BizException ? failure.getMessage()
+                : "系统异常（" + failure.getClass().getSimpleName() + "）";
+        if (message == null || message.isBlank()) {
+            message = "系统异常";
+        }
+        return message.length() > 500 ? message.substring(0, 500) : message;
     }
 }

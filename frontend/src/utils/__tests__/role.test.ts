@@ -14,7 +14,7 @@ describe('用户创建角色矩阵', () => {
     [['ADMIN'], ['ADMIN', 'LEADER', 'SCHOOL_OWNER', 'UNIT_OWNER', 'STAFF']],
     [['LEADER'], ['LEADER', 'SCHOOL_OWNER', 'UNIT_OWNER']],
     [['SCHOOL_OWNER'], ['SCHOOL_OWNER', 'UNIT_OWNER']],
-    [['UNIT_OWNER'], ['UNIT_OWNER', 'STAFF']],
+    [['UNIT_OWNER'], ['STAFF']],
     [['STAFF'], []],
   ])('创建人 %s 的可创建角色为 %s', (creatorRoles, expected) => {
     expect(creatableRoles(creatorRoles)).toEqual(expected)

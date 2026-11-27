@@ -279,7 +279,7 @@ sequenceDiagram
 - 角色功能权限由 ADMIN 在 `GET /PUT /role-permissions` 中按四类固定角色配置。权限目录使用服务端白名单：`configurableRoles` 允许开关，`lockedRoles` 必须保留，其他角色组合禁止授予；ADMIN 的全部权限锁定。`user:create` 允许 ADMIN 取消 LEADER / SCHOOL_OWNER / UNIT_OWNER 的授权，取消后菜单、路由、`POST /users` 及 `/users/staff` 管理接口均失效。多角色仍取配置后的权限并集，服务端每次认证时重新读取，相关用户刷新页面或重新登录后更新前端展示。
 - LEADER 自 V43 起默认获得 `system:manage`，该权限为其核心锁定权限；V43 仅对既有数据库幂等补授权，不改变角色编码、数据范围或其他权限。PC 对 LEADER 只显示五个指定系统管理页签，具体清单见 15.10；该展示约束不替代服务端鉴权，主要建设方向、总负责人及 A 归属由 ADMIN / LEADER 配置。
 - STAFF 不作为第五类独立配置角色，动态继承 UNIT_OWNER 当前生效权限并排除 `user:create`、`submission:review`，再与本人其他角色权限取并集；STAFF + UNIT_OWNER 时保留 UNIT_OWNER 自身的上述权限。`training:fill` 可由纯 STAFF 继承并限本人已分配培训采集表，未分配时 `/auth/me` 不返回该权限且服务端逐表拒绝，仍不获得审核权限。任务分配不新增权限码，同学院任一 UNIT_OWNER 均可操作，候选人覆盖本学院全部启用纯 STAFF，不受任务负责人和干事创建人限制。
-- UNIT_OWNER 的 `/users/staff` 写接口管理归属本学院任意负责人的纯 STAFF（当前 UNIT_OWNER 的 unitIds 与目标 user_unit 有交集，不限创建人）及 `createdBy=当前负责人`、同学院的 UNIT_OWNER；他人创建的 UNIT_OWNER、多角色、外院和无学院关系账号均返回 20005。GET /users 的全校目录查看范围不因该写权限扩大，响应以 createdBy / manageable 标识可管理行。角色互转必须带 version + reason，有效业务引用和当前任务/培训分配阻断；转 STAFF 写 owner_user_id=当前负责人，转 UNIT_OWNER 清空，createdBy 和历史业务记录不变。
+- UNIT_OWNER 的 `/users/staff` 写接口管理归属本学院任意负责人的纯 STAFF（当前 UNIT_OWNER 的 unitIds 与目标 user_unit 有交集，不限创建人）及 `createdBy=当前负责人`、同学院的 UNIT_OWNER；他人创建的 UNIT_OWNER、多角色、外院和无学院关系账号均返回 20005。GET /users 的全校目录查看范围不因该写权限扩大，响应以 createdBy / manageable 标识可管理行。角色互转必须带 version + reason，有效业务引用和当前任务/培训分配阻断；非 ADMIN 负责人不能将干事提升为学院负责人（20004），将负责人转为干事时其未归档培训采集表自动移交同单元的操作负责人，操作人不在该单元时仍阻断；转 STAFF 写 owner_user_id=当前负责人，转 UNIT_OWNER 清空，createdBy 和历史业务记录不变。
 - `DELETE /users/{userId}` 仅限 ADMIN 的 `system:manage`，必须携带 `version + reason`。逻辑删除后清理当前 `user_role`、`user_unit`、`task_staff`、`training_sheet_staff` 并吊销 refreshToken，历史业务外键及姓名展示保留；当前有效负责人引用、未删除下属干事、草稿/待审填报和在途调整必须阻断，禁止删除本人及最后一名启用 ADMIN。
 - 角色权限配置只改变功能权限，不改变角色编码、数据范围、资源归属、固定调整审批链以及目标调整、材料绑定等专属业务规则。`submission:review` 授予 LEADER 和 UNIT_OWNER，UNIT_OWNER 初审归属干事填报、LEADER 终审全校填报；SCHOOL_OWNER 不参与新审核链，STAFF 不继承审核权限。
 - 访问超出数据范围的资源时，返回 `403` + `20005`。
@@ -713,7 +713,9 @@ GET /api/v1/tasks?sort=dueDate:asc,code:asc
 ## 10. 审计日志约定
 
 - 所有写操作（`POST` / `PUT` / `PATCH` / `DELETE`）、导出和文件下载，都由**服务端统一自动记录**，前端不需要调用记录日志的接口。
-- 日志字段：`id`、`occurredAt`、`operator`（UserRef）、`roles`、`unit`、`action`（AuditAction）、`resourceType`、`resourceId`、`resourceCode`、`before`（JSON）、`after`（JSON）、`stakeholders`（相关干系人 UserRef 数组）、`reason`、`clientType`、`ip`、`requestId`。
+- 日志字段：`id`、`occurredAt`、`operator`（UserRef）、`roles`、`unit`、`action`（AuditAction）、`resourceType`、`resourceId`、`resourceCode`、`before`（JSON）、`after`（JSON）、`stakeholders`（相关干系人 UserRef 数组）、`reason`、`result`（SUCCESS / FAILED）、`errorMessage`（失败原因）、`clientType`、`ip`、`requestId`。
+- 失败操作同样留痕：`result=FAILED` 且 `errorMessage` 记录业务失败原因（≤500 字），失败日志在独立事务写入，业务回滚不影响；成功操作 `result=SUCCESS`，存量历史日志默认成功。
+- 未配置前后快照的写操作，自动以请求体作为兜底快照（密码 / 验证码剔除、手机号脱敏，超长请求体不记录），保证详情可读。
 - 以下**敏感操作**的请求体中必须带 `reason`（原因，≤ 500 字），否则返回 `10001`：
   - 年度数据解锁；
   - 管理员代填；
@@ -1006,14 +1008,14 @@ LEADER 持有 `system:manage` 时，PC 只显示“执行单元、组织架构�
 | GET / POST | `/major-groups` | 专业群列表 / 新增 | 已登录 / `system:manage` |
 | PATCH | `/major-groups/{majorGroupId}` | 修改专业群 | `system:manage` |
 | GET | `/users` | 全校人员目录，支持 unitId / role / keyword / isEnabled / 分页；手机号脱敏，不改变其他业务数据范围。非 ADMIN 强制排除 directory_visible=false；UNIT_OWNER 且非 ADMIN/LEADER 时仅返回 UNIT_OWNER/STAFF，其他角色筛选返回空页，展示角色标签同步过滤。每项返回 createdBy / manageable，后者在纯 STAFF 归属本学院任意负责人（当前 UNIT_OWNER 的 unitIds 与目标 user_unit 有交集）或 UNIT_OWNER 为本人创建且同学院时为 true | `system:manage` 或 `user:create` |
-| POST | `/users` | 分级新增用户。创建矩阵：ADMIN → ADMIN/LEADER/SCHOOL_OWNER/UNIT_OWNER/STAFF；LEADER → LEADER/SCHOOL_OWNER/UNIT_OWNER；SCHOOL_OWNER → SCHOOL_OWNER/UNIT_OWNER；UNIT_OWNER → UNIT_OWNER/STAFF。创建 STAFF 时请求角色只能为 STAFF，单元字段必须留空。UNIT_OWNER 创建时无需传 `ownerUserId`，服务端归属当前创建人并继承其全部学院；ADMIN（含 ADMIN+UNIT_OWNER）创建时必须传 `ownerUserId`，候选人须未删除、启用、含 UNIT_OWNER 且 user_unit 非空，服务端归属所选负责人并继承其全部学院，createdBy 仍记录实际 ADMIN。其他场景误传 `ownerUserId` 或伪造单元均返回 10001。UNIT_OWNER 创建 UNIT_OWNER 时目标单元必须非空且为本人单元子集。新干事不生成任务分配 | `user:create` |
+| POST | `/users` | 分级新增用户。创建矩阵：ADMIN → ADMIN/LEADER/SCHOOL_OWNER/UNIT_OWNER/STAFF；LEADER → LEADER/SCHOOL_OWNER/UNIT_OWNER；SCHOOL_OWNER → SCHOOL_OWNER/UNIT_OWNER；UNIT_OWNER → STAFF（2026-11-27 起学院负责人仅可创建干事，不能创建学院负责人）。创建 STAFF 时请求角色只能为 STAFF，单元字段必须留空。UNIT_OWNER 创建时无需传 `ownerUserId`，服务端归属当前创建人并继承其全部学院；ADMIN（含 ADMIN+UNIT_OWNER）创建时必须传 `ownerUserId`，候选人须未删除、启用、含 UNIT_OWNER 且 user_unit 非空，服务端归属所选负责人并继承其全部学院，createdBy 仍记录实际 ADMIN。其他场景误传 `ownerUserId` 或伪造单元均返回 10001。创建 UNIT_OWNER 时若创建人含 UNIT_OWNER，目标单元必须非空且为本人单元子集。新干事不生成任务分配 | `user:create` |
 | GET | `/users/import-template` | 下载用户 Excel 导入模板；含填写说明、当前可创建角色及动态单元字典，输入列为文本格式，记录 FILE_DOWNLOAD 审计。ADMIN 模板不列 STAFF，并提示通过单个添加页选择归属负责人 | `user:create` |
 | POST | `/users/import-preview` | multipart `file` 上传 `.xlsx≤10MB`，最多 200 个非空数据行；返回 `{ importId, totalRows, validRows, invalidRows, rows[] }`，逐行含 rowNum、六个字段、valid、errors，手机号脱敏。ADMIN 的 STAFF 行返回逐行错误，须改用单个添加页；UNIT_OWNER 导入干事规则不变。预览批次绑定创建人并暂存 30 分钟，不保存密码 | `user:create` |
 | POST ⚡ | `/users/import-confirm` | 请求 `{ importId, initialPassword }`，统一初始密码 8–64 位；预检有错返回 `10001`，跨创建人返回 `20005`，批次不存在或过期返回 `10003`。确认重新校验权限、角色、学院及工号，并再次拒绝 ADMIN 批次中的 STAFF，整批成功或回滚，返回 `{ createdCount, userIds }`，IMPORT 审计不记录密码 | `user:create` |
 | GET | `/users/staff` | UNIT_OWNER 查询本学院纯 STAFF 账号（含其他创建人），支持 unitId / keyword / isEnabled / 分页；多角色、外院及无学院关系账号排除；createdBy / manageable 用于标识可管理行，归属本学院任意负责人的纯 STAFF 不限创建人均可管理 | `user:create` + UNIT_OWNER |
 | PATCH | `/users/staff/{userId}` | 编辑归属本学院任意负责人的纯 STAFF 及本人创建且同学院的 UNIT_OWNER，支持 name / phone / unitId / isEnabled / role，必须带 version；unitId 仅限负责人当前学院并保留范围外关系。role 变化时必须填写 1–500 字 reason，资料与角色在同一事务保存并复用互转阻断；未变角色时不改 owner_user_id，他人创建的 UNIT_OWNER、多角色或外院返回 20005，停用吊销 refreshToken | `user:create` + UNIT_OWNER |
 | POST | `/users/staff/{userId}/password-reset` | 重置归属本学院任意负责人的纯 STAFF 及本人创建且同学院的 UNIT_OWNER 密码，必须带 password / version，清除登录锁定并吊销全部 refreshToken；越权返回 20005 | `user:create` + UNIT_OWNER |
-| PUT | `/users/staff/{userId}/roles` | 可管理账号（归属本学院任意负责人的纯 STAFF、本人创建且同学院的 UNIT_OWNER）的 UNIT_OWNER / STAFF 单角色互转，必须带 version + reason；有效负责人引用、任务或培训分配、下属干事、草稿/待审填报及在途调整返回 40008；转 STAFF 写 owner_user_id=当前负责人，转 UNIT_OWNER 清空，createdBy 和历史不变，成功吊销 refreshToken | `user:create` + UNIT_OWNER |
+| PUT | `/users/staff/{userId}/roles` | 可管理账号（归属本学院任意负责人的纯 STAFF、本人创建且同学院的 UNIT_OWNER）的 UNIT_OWNER / STAFF 单角色互转，必须带 version + reason；非 ADMIN 负责人仅可将 UNIT_OWNER 转为 STAFF，将干事提升为负责人返回 20004；转 STAFF 时其未归档培训采集表自动移交同单元的操作负责人（updateById 推进 version），操作人不在该单元时保留阻断；其余有效负责人引用、任务或培训分配、下属干事、草稿/待审填报及在途调整返回 40008；转 STAFF 写 owner_user_id=当前负责人，转 UNIT_OWNER 清空，createdBy 和历史不变，成功吊销 refreshToken | `user:create` + UNIT_OWNER |
 | DELETE | `/users/staff/{userId}` | 逻辑删除归属本学院任意负责人的纯 STAFF 及本人创建且同学院的 UNIT_OWNER，必须带 version + reason；阻断、关系清理和审计规则与 ADMIN 删除一致，他人创建的 UNIT_OWNER、多角色或外院返回 20005 | `user:create` + UNIT_OWNER |
 | GET | `/users/options` | 用户选项（负责人选择等轻量场景，返回启用用户的 id/name/username）；非 ADMIN 强制排除 directory_visible=false，ADMIN 可查看全部启用用户 | 已登录 |
 | PATCH | `/users/{userId}` | 修改或停用用户 | `system:manage`（仅 ADMIN，服务层复核） |

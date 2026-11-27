@@ -13,7 +13,7 @@ import type { UserOption } from '@/types/user'
 import { enumLabel, enumOptions } from '@/utils/enumLabels'
 import { formatDateTimeFull } from '@/utils/format'
 import { newIdempotencyKey } from '@/utils/idempotency'
-import { buildAuditDetail } from '@/utils/auditDetail'
+import { buildAuditDetail, parseAuditSnapshot } from '@/utils/auditDetail'
 import { triggerFileDownload } from '@/utils/file'
 
 const userStore = useUserStore()
@@ -90,8 +90,24 @@ function changePage(next: number): void {
 }
 
 function roleText(roles: string | null): string {
-  if (!roles) return '—'
-  return roles.split(',').map((role) => enumLabel('Role', role, userStore.enums)).join('、')
+  if (!roles?.trim()) return '—'
+  const parsed = parseAuditSnapshot(roles)
+  const items = Array.isArray(parsed) ? parsed : String(parsed ?? roles).split(/[,，]/)
+  const labels = Array.from(new Set(items.map((item) => String(item).trim()).filter(Boolean)))
+    .map((role) => enumLabel('Role', role, userStore.enums))
+  return labels.length > 0 ? labels.join('、') : '—'
+}
+
+function objectText(row: AuditLogItem): string {
+  if (row.resourceCode?.trim()) return row.resourceCode.trim()
+  for (const raw of [row.after, row.before]) {
+    const snapshot = parseAuditSnapshot(raw)
+    if (snapshot && typeof snapshot === 'object' && !Array.isArray(snapshot)) {
+      const name = (snapshot as Record<string, unknown>).name
+      if (typeof name === 'string' && name.trim()) return name.trim()
+    }
+  }
+  return row.resourceId ?? '—'
 }
 
 function toggleAction(value: string): void {
@@ -196,10 +212,13 @@ onMounted(async () => {
             </span>
             <span class="small muted">{{ formatDateTimeFull(row.occurredAt) }}</span>
           </div>
-          <div class="small">{{ row.operator?.name ?? '—' }} · {{ roleText(row.roles) }}</div>
+          <div class="small">
+            {{ row.operator?.name ?? '—' }} · {{ roleText(row.roles) }}
+            · <span class="log-result" :class="{ 'is-failed': row.result === 'FAILED' }">{{ row.result === 'FAILED' ? '失败' : '成功' }}</span>
+          </div>
           <div class="small muted">
             {{ row.unit ? `${row.unit.code} ${row.unit.name}` : '—' }}
-            · {{ row.resourceCode ?? row.resourceId ?? '—' }}
+            · {{ objectText(row) }}
           </div>
           <div class="small ellipsis-2">{{ row.reason ?? '—' }}</div>
         </article>
@@ -333,7 +352,8 @@ onMounted(async () => {
             <div class="kv"><span class="kv__label">角色</span><span class="kv__value">{{ roleText(selectedLog.roles) }}</span></div>
             <div class="kv"><span class="kv__label">所属单元</span><span class="kv__value">{{ selectedLog.unit ? `${selectedLog.unit.code} ${selectedLog.unit.name}` : '—' }}</span></div>
             <div class="kv"><span class="kv__label">操作类型</span><span class="kv__value">{{ enumLabel('AuditAction', selectedLog.action, userStore.enums) }}</span></div>
-            <div class="kv"><span class="kv__label">对象</span><span class="kv__value">{{ selectedLog.resourceType ?? '—' }} / {{ selectedLog.resourceCode ?? selectedLog.resourceId ?? '—' }}</span></div>
+            <div class="kv"><span class="kv__label">结果</span><span class="kv__value" :class="{ 'text-danger': selectedLog.result === 'FAILED' }">{{ selectedLog.result === 'FAILED' ? `失败（${selectedLog.errorMessage ?? '原因未知'}）` : '成功' }}</span></div>
+            <div class="kv"><span class="kv__label">对象</span><span class="kv__value">{{ objectText(selectedLog) }}</span></div>
             <div class="kv"><span class="kv__label">终端 / IP</span><span class="kv__value">{{ selectedLog.clientType ? enumLabel('ClientType', selectedLog.clientType, userStore.enums) : '—' }}{{ selectedLog.ip ? ` / ${selectedLog.ip}` : '' }}</span></div>
             <div class="kv"><span class="kv__label">requestId</span><span class="kv__value mono">{{ selectedLog.requestId }}</span></div>
           </div>
@@ -416,6 +436,13 @@ onMounted(async () => {
   font-weight: 600;
 }
 .log-action.is-danger {
+  color: var(--danger);
+}
+.log-result {
+  color: var(--success, #67c23a);
+  font-weight: 600;
+}
+.log-result.is-failed {
   color: var(--danger);
 }
 .pager {

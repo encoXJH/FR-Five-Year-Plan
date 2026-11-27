@@ -41,6 +41,9 @@ export interface AuditLogItem {
   clientType: ClientType | null
   ip: string | null
   requestId: string
+  /** 操作结果；早期日志无该字段时按成功展示 */
+  result?: 'SUCCESS' | 'FAILED' | null
+  errorMessage?: string | null
 }
 
 /** GET /audit-logs 查询参数（API 约定 15.9 / 16.6） */

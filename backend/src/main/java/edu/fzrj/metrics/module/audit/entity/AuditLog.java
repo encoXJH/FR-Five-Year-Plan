@@ -67,6 +67,12 @@ public class AuditLog {
     /** 操作原因（敏感操作必填） */
     private String reason;
 
+    /** 操作结果：SUCCESS / FAILED */
+    private String result;
+
+    /** 失败原因（result=FAILED 时记录） */
+    private String errorMessage;
+
     /** 客户端：WEB / FEISHU_PC / FEISHU_MOBILE / SCREEN */
     private String clientType;
 

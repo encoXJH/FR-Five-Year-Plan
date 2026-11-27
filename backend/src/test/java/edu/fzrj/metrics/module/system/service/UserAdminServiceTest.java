@@ -120,7 +120,7 @@ class UserAdminServiceTest {
                 Arguments.of("ADMIN", "SCHOOL_OWNER"), Arguments.of("ADMIN", "UNIT_OWNER"),
                 Arguments.of("LEADER", "LEADER"), Arguments.of("LEADER", "SCHOOL_OWNER"),
                 Arguments.of("LEADER", "UNIT_OWNER"), Arguments.of("SCHOOL_OWNER", "SCHOOL_OWNER"),
-                Arguments.of("SCHOOL_OWNER", "UNIT_OWNER"), Arguments.of("UNIT_OWNER", "UNIT_OWNER"),
+                Arguments.of("SCHOOL_OWNER", "UNIT_OWNER"),
                 Arguments.of("UNIT_OWNER", "STAFF"));
     }
 
@@ -142,8 +142,8 @@ class UserAdminServiceTest {
                 Arguments.of("LEADER", "STAFF"), Arguments.of("SCHOOL_OWNER", "ADMIN"),
                 Arguments.of("SCHOOL_OWNER", "LEADER"), Arguments.of("SCHOOL_OWNER", "STAFF"),
                 Arguments.of("UNIT_OWNER", "ADMIN"), Arguments.of("UNIT_OWNER", "LEADER"),
-                Arguments.of("UNIT_OWNER", "SCHOOL_OWNER"), Arguments.of("STAFF", "STAFF"),
-                Arguments.of("STAFF", "UNIT_OWNER"));
+                Arguments.of("UNIT_OWNER", "SCHOOL_OWNER"), Arguments.of("UNIT_OWNER", "UNIT_OWNER"),
+                Arguments.of("STAFF", "STAFF"), Arguments.of("STAFF", "UNIT_OWNER"));
     }
 
     @Test
@@ -265,7 +265,7 @@ class UserAdminServiceTest {
 
     @Test
     void 创建干事不能同时请求其他角色() {
-        mockCreator("UNIT_OWNER", List.of(101L));
+        mockCreator("ADMIN", List.of());
         SystemDtos.UserCreateRequest request = createRequest("STAFF", List.of(101L));
         request.setRoles(List.of("UNIT_OWNER", "STAFF"));
 
@@ -328,28 +328,13 @@ class UserAdminServiceTest {
     }
 
     @Test
-    void 学院负责人创建学院负责人必须指定本人学院() {
+    void 学院负责人不能创建学院负责人() {
         mockCreator("UNIT_OWNER", List.of(101L));
-        when(sysUserMapper.selectCount(any())).thenReturn(0L);
 
         BizException error = assertThrows(BizException.class,
-                () -> userAdminService.create(createRequest("UNIT_OWNER", List.of())));
+                () -> userAdminService.create(createRequest("UNIT_OWNER", List.of(101L))));
 
-        assertEquals(10001, error.getErrorCode().getCode());
-        verify(sysUserMapper, never()).insert(any(SysUser.class));
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = {"UNIT_OWNER"})
-    void 学院负责人不能在其他学院创建负责人(String targetRole) {
-        mockCreator("UNIT_OWNER", List.of(101L));
-        when(sysUserMapper.selectCount(any())).thenReturn(0L);
-        when(orgUnitMapper.selectCount(any())).thenReturn(1L);
-
-        BizException error = assertThrows(BizException.class,
-                () -> userAdminService.create(createRequest(targetRole, List.of(102L))));
-
-        assertEquals(20005, error.getErrorCode().getCode());
+        assertEquals(20004, error.getErrorCode().getCode());
         verify(sysUserMapper, never()).insert(any(SysUser.class));
     }
 

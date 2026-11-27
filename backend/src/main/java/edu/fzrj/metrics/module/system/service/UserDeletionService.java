@@ -155,6 +155,12 @@ public class UserDeletionService {
         if (currentRole.equals(targetRole)) {
             throw new BizException(ErrorCode.PARAM_INVALID, "目标角色与当前角色相同");
         }
+        if ("UNIT_OWNER".equals(targetRole) && !SecurityUtils.hasRole("ADMIN")) {
+            throw new BizException(ErrorCode.FORBIDDEN, "学院负责人不能将干事转换为学院负责人，请联系平台管理员");
+        }
+        if ("STAFF".equals(targetRole)) {
+            takeOverActiveTrainingSheets(userId);
+        }
         List<String> blockers = findRoleChangeBlockers(userId);
         if (!blockers.isEmpty()) {
             throw new BizException(ErrorCode.HAS_CHILDREN,
@@ -274,6 +280,28 @@ public class UserDeletionService {
             blockers.add("未删除的下属干事");
         }
         return blockers;
+    }
+
+    private void takeOverActiveTrainingSheets(Long userId) {
+        List<Long> activePlanIds = activePlanIds();
+        if (activePlanIds.isEmpty()) {
+            return;
+        }
+        Long managerId = SecurityUtils.getUserId();
+        List<TrainingSheet> sheets = trainingSheetMapper.selectList(new LambdaQueryWrapper<TrainingSheet>()
+                .eq(TrainingSheet::getDeleted, 0L)
+                .in(TrainingSheet::getPlanId, activePlanIds)
+                .eq(TrainingSheet::getOwnerId, userId));
+        for (TrainingSheet sheet : sheets) {
+            if (userUnitMapper.selectCount(new LambdaQueryWrapper<UserUnit>()
+                    .eq(UserUnit::getUserId, managerId)
+                    .eq(UserUnit::getUnitId, sheet.getUnitId())) == 0) {
+                continue;
+            }
+            sheet.setOwnerId(managerId);
+            sheet.setUpdatedBy(managerId);
+            trainingSheetMapper.updateById(sheet);
+        }
     }
 
     private List<String> findRoleChangeBlockers(Long userId) {

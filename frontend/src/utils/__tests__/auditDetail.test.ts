@@ -149,6 +149,34 @@ describe('buildAuditDetail 无快照与批量快照', () => {
   })
 })
 
+describe('用户新增与操作结果', () => {
+  it('新增用户摘要包含姓名与中文角色', () => {
+    const detail = buildAuditDetail(row({
+      action: 'CREATE',
+      resourceType: 'user',
+      resourceCode: null,
+      resourceId: '20769434808935424',
+      after: JSON.stringify({ name: '张三', roles: ['UNIT_OWNER'], unitName: '数字影视传媒产业学院', isEnabled: true }),
+    }))
+
+    expect(detail.summary).toContain('新增用户「张三」')
+    expect(detail.summary).toContain('角色「学院项目负责人」')
+    expect(detail.facts).toContainEqual({ label: '角色', value: '学院项目负责人' })
+    expect(detail.facts).toContainEqual({ label: '执行单元', value: '数字影视传媒产业学院' })
+  })
+
+  it('失败操作在摘要中说明原因', () => {
+    const detail = buildAuditDetail(row({
+      action: 'CREATE',
+      resourceType: 'user',
+      result: 'FAILED',
+      errorMessage: '手机号已存在',
+    }))
+
+    expect(detail.summary).toContain('失败：手机号已存在')
+  })
+})
+
 describe('操作日志列表可读性', () => {
   it('角色 JSON 数组和早期逗号文本都显示中文', () => {
     expect(formatAuditRoles('["ADMIN"]')).toBe('平台管理员')

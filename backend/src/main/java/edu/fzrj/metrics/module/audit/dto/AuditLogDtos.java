@@ -49,7 +49,9 @@ public final class AuditLogDtos {
             String reason,
             String clientType,
             String ip,
-            String requestId) {
+            String requestId,
+            String result,
+            String errorMessage) {
     }
 
     /** 单元引用（audit_log 只落 unit_id，名称查询时解析） */

@@ -586,6 +586,84 @@ class UserDeletionServiceTest {
     }
 
     @Test
+    void 纯学院负责人不能将干事提升为学院负责人() {
+        security.when(() -> SecurityUtils.hasRole("ADMIN")).thenReturn(false);
+        mockManagedRole("STAFF");
+
+        BizException error = assertThrows(BizException.class,
+                () -> userDeletionService.updateManagedRoles(
+                        USER_ID, rolesRequest(List.of("UNIT_OWNER"), 1)));
+
+        assertEquals(20004, error.getErrorCode().getCode());
+        verify(userAdminService, never()).replaceRoles(any(), any());
+        verify(sysUserMapper, never()).updateById(any(SysUser.class));
+        verify(userAdminService, never()).revokeAllRefreshTokens(any());
+    }
+
+    @Test
+    void 纯学院负责人可将本人创建的负责人转为干事() {
+        security.when(() -> SecurityUtils.hasRole("ADMIN")).thenReturn(false);
+        mockManagedRole("UNIT_OWNER");
+        stubNoReferences();
+        when(sysUserMapper.updateById(target)).thenReturn(1);
+        when(sysUserMapper.selectById(USER_ID)).thenReturn(target);
+        SystemDtos.UserItem view = userItem(List.of("STAFF"), 2);
+        when(userAdminService.toItems(List.of(target))).thenReturn(List.of(view));
+
+        SystemDtos.RoleChangeView result = userDeletionService.updateManagedRoles(
+                USER_ID, rolesRequest(List.of("STAFF"), 1));
+
+        assertSame(view, result.user());
+        assertEquals(OPERATOR_ID, target.getOwnerUserId());
+        verify(userAdminService).replaceRoles(USER_ID, List.of("STAFF"));
+        verify(userAdminService).revokeAllRefreshTokens(USER_ID);
+    }
+
+    @Test
+    void 负责人转干事自动移交未归档采集表给操作负责人() {
+        security.when(() -> SecurityUtils.hasRole("ADMIN")).thenReturn(false);
+        mockManagedRole("UNIT_OWNER");
+        stubNoReferences();
+        stubActivePlan();
+        TrainingSheet sheet = trainingSheet(USER_ID);
+        sheet.setUnitId(101L);
+        when(trainingSheetMapper.selectList(any())).thenReturn(List.of(sheet));
+        when(userUnitMapper.selectCount(any())).thenReturn(1L);
+        when(trainingSheetMapper.updateById(sheet)).thenReturn(1);
+        when(sysUserMapper.updateById(target)).thenReturn(1);
+        when(sysUserMapper.selectById(USER_ID)).thenReturn(target);
+        when(userAdminService.toItems(List.of(target))).thenReturn(List.of(userItem(List.of("STAFF"), 2)));
+
+        userDeletionService.updateManagedRoles(USER_ID, rolesRequest(List.of("STAFF"), 1));
+
+        assertEquals(OPERATOR_ID, sheet.getOwnerId());
+        assertEquals(OPERATOR_ID, sheet.getUpdatedBy());
+        verify(trainingSheetMapper).updateById(sheet);
+        verify(userAdminService).replaceRoles(USER_ID, List.of("STAFF"));
+        verify(userAdminService).revokeAllRefreshTokens(USER_ID);
+    }
+
+    @Test
+    void 操作人不在采集表单元时保留负责人阻断() {
+        security.when(() -> SecurityUtils.hasRole("ADMIN")).thenReturn(false);
+        mockManagedRole("UNIT_OWNER");
+        stubNoReferences();
+        stubActivePlan();
+        TrainingSheet sheet = trainingSheet(USER_ID);
+        sheet.setUnitId(102L);
+        when(trainingSheetMapper.selectList(any())).thenReturn(List.of(sheet));
+        when(userUnitMapper.selectCount(any())).thenReturn(0L);
+
+        BizException error = assertThrows(BizException.class,
+                () -> userDeletionService.updateManagedRoles(USER_ID, rolesRequest(List.of("STAFF"), 1)));
+
+        assertEquals(40008, error.getErrorCode().getCode());
+        assertTrue(error.getMessage().contains("培训采集表负责人"));
+        verify(trainingSheetMapper, never()).updateById(any(TrainingSheet.class));
+        verify(userAdminService, never()).replaceRoles(any(), any());
+    }
+
+    @Test
     void 角色互转请求版本不一致返回10005() {
         mockManagedRole("STAFF");
 
