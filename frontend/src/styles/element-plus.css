@@ -41,6 +41,12 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* 行内下拉与链接按钮垂直对齐：el-dropdown 默认 vertical-align: top，el-button 为 middle，
+   表格操作列并排时「更多」会偏高，统一为 middle */
+.el-dropdown {
+  vertical-align: middle;
+}
+
 /* 表头样式（7.1）：背景 #F5F7FA、文字 #909399、字重 600 */
 .el-table .el-table__header th.el-table__cell {
   background-color: #f5f7fa;
