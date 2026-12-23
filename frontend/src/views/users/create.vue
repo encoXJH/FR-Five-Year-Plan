@@ -10,6 +10,7 @@ import { listOrgUnits } from '@/api/orgUnit'
 import type { OrgUnit } from '@/api/orgUnit'
 import { useUserStore } from '@/stores/user'
 import { enumLabel } from '@/utils/enumLabels'
+import { INITIAL_PASSWORD } from '@/utils/password'
 import {
   creatableRoles,
   creationNeedsOwnUnits,
@@ -37,7 +38,7 @@ const templateDownloading = ref(false)
 const form = reactive({
   name: '',
   username: '',
-  password: '',
+  password: INITIAL_PASSWORD,
   phone: '',
   roles: [] as Role[],
   unitIds: [] as string[],
@@ -156,7 +157,7 @@ function handleRolesChange(selected: Role[]): void {
 function clearForm(): void {
   form.name = ''
   form.username = ''
-  form.password = ''
+  form.password = INITIAL_PASSWORD
   form.phone = ''
   form.roles = staffOnly.value ? ['STAFF'] : []
   form.unitIds = []

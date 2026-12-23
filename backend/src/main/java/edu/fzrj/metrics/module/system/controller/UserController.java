@@ -221,6 +221,24 @@ public class UserController {
         return userAdminService.updateRoles(userId, request);
     }
 
+    @Operation(summary = "查询登录失败锁定账号",
+            description = "权限：system:manage（仅 ADMIN）；返回当前登录失败次数大于 0 或锁定截止时间晚于当前时间的未删除用户，"
+                    + "含 userId / username / name / loginFailCount / lockedUntil / isEnabled / locked")
+    @GetMapping("/login-locks")
+    @PreAuthorize("hasAuthority('system:manage')")
+    public List<SystemDtos.LoginLockItem> loginLocks() {
+        return userAdminService.loginLocks();
+    }
+
+    @Operation(summary = "清除全部登录失败锁定",
+            description = "权限：system:manage（仅 ADMIN）；清零所有未删除用户的登录失败次数并清除锁定截止时间，返回 clearedCount")
+    @PostMapping("/login-locks/clear")
+    @PreAuthorize("hasAuthority('system:manage')")
+    @AuditLog(action = "UNLOCK", resourceType = "user", resourceId = "'login-locks'", after = "#result")
+    public SystemDtos.LoginLockClearResult clearLoginLocks() {
+        return userAdminService.clearLoginLocks();
+    }
+
     @Operation(summary = "重置用户密码",
             description = "权限：system:manage（仅 ADMIN）；新密码 8–64 位；重置后清除登录锁定并吊销全部 refreshToken（强制重新登录）")
     @PostMapping("/{userId}/password-reset")

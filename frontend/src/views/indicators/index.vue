@@ -1320,6 +1320,13 @@ useAutoRefresh(() => loadAll(true), { skip: () => editMode.value })
                         {{ indicatorNameDisplay(row.indicator.name) }}
                       </button>
                     </el-tooltip>
+                    <el-tag
+                      v-if="row.indicator.linkedFrom"
+                      size="small"
+                      type="info"
+                      effect="plain"
+                      :title="`已关联主计划《${row.indicator.linkedFrom.planName ?? ''}》${row.indicator.linkedFrom.code ?? ''}：相同学院任务由主计划统一下发与填报`"
+                    >关联 {{ row.indicator.linkedFrom.code }}</el-tag>
                     <el-button
                       v-if="editMode && canEditRow(row.indicator)"
                       class="a-name-delete"

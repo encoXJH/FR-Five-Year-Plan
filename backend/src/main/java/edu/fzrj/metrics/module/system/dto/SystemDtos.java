@@ -212,6 +212,18 @@ public final class SystemDtos {
         }
     }
 
+    /** 登录失败锁定记录（GET /users/login-locks） */
+    public record LoginLockItem(
+            @JsonSerialize(using = ToStringSerializer.class) Long userId,
+            String username, String name,
+            Integer loginFailCount, LocalDateTime lockedUntil,
+            Boolean isEnabled, Boolean locked) {
+    }
+
+    /** 清除登录锁定结果 */
+    public record LoginLockClearResult(int clearedCount) {
+    }
+
     /** 角色变更响应：含审计用前后快照（不回传给前端） */
     public record RoleChangeView(
             UserItem user,

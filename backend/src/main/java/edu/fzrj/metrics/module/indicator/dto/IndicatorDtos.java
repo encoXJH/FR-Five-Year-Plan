@@ -162,7 +162,8 @@ public final class IndicatorDtos {
             String status,
             Integer sort,
             Integer version,
-            List<TreeNode> children) {
+            List<TreeNode> children,
+            LinkRef linkedFrom) {
     }
 
     /** A+ 概要（A 详情下挂） */
@@ -186,6 +187,17 @@ public final class IndicatorDtos {
             @JsonSerialize(using = ToStringSerializer.class) Long id,
             String code,
             String name) {
+    }
+
+    /** 关联主指标引用：关联指标详情/列表展示"已关联主计划"时使用 */
+    public record LinkRef(
+            @JsonSerialize(using = ToStringSerializer.class) Long linkId,
+            @JsonSerialize(using = ToStringSerializer.class) Long planId,
+            String planName,
+            @JsonSerialize(using = ToStringSerializer.class) Long indicatorId,
+            String code,
+            String name,
+            String sourceNote) {
     }
 
     public record YearTargetView(Integer year, Object target) {
@@ -236,7 +248,8 @@ public final class IndicatorDtos {
             List<BSummary> bSummaries,
             Integer version,
             LocalDateTime createdAt,
-            LocalDateTime updatedAt) {
+            LocalDateTime updatedAt,
+            LinkRef linkedFrom) {
     }
 
     // ---------------- 预算 ----------------

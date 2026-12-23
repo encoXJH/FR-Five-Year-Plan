@@ -29,7 +29,7 @@ import {
 import type { AllocationEditorState } from '@/utils/allocation'
 import type { Allocation } from '@/types/allocation'
 import type { PlanDetail } from '@/types/plan'
-import type { IndicatorTreeNode, YearTarget } from '@/types/indicator'
+import type { IndicatorLinkRef, IndicatorTreeNode, YearTarget } from '@/types/indicator'
 import type { IndicatorStatus, StatCaliber } from '@/types/enums'
 import type { UserOption } from '@/types/user'
 
@@ -45,6 +45,7 @@ interface AllocatableItem {
   yearTargets: YearTarget[]
   isLegacy: boolean
   legacyChildIds: string[]
+  linkedFrom?: IndicatorLinkRef | null
 }
 
 const props = withDefaults(defineProps<{
@@ -93,6 +94,7 @@ const allocatable = computed<AllocatableItem[]>(() =>
       yearTargets: node.yearTargets ?? [],
       isLegacy: node.children.length > 0,
       legacyChildIds: node.children.map((child) => child.id),
+      linkedFrom: node.linkedFrom ?? null,
     }]
   }),
 )
@@ -450,6 +452,14 @@ useAutoRefresh(refreshAllocation, {
             </div>
             <div class="item-name" :title="item.name">{{ item.name }}</div>
             <StatusTag kind="IndicatorStatus" :value="item.status" class="item-tag" />
+            <el-tag
+              v-if="item.linkedFrom"
+              size="small"
+              type="info"
+              effect="plain"
+              class="item-tag"
+              :title="`已关联主计划《${item.linkedFrom.planName ?? ''}》${item.linkedFrom.code ?? ''}`"
+            >关联 {{ item.linkedFrom.code }}</el-tag>
           </div>
           <el-empty
             v-if="filteredAllocatable.length === 0"
@@ -472,6 +482,13 @@ useAutoRefresh(refreshAllocation, {
             </span>
             <StatusTag kind="IndicatorStatus" :value="current.status" />
           </div>
+          <el-alert
+            v-if="current.linkedFrom"
+            type="info"
+            :closable="false"
+            class="linked-from-alert"
+            :title="`已关联主计划《${current.linkedFrom.planName ?? ''}》${current.linkedFrom.code ?? ''}：相同学院任务由主计划统一下发与填报，本指标不再重复下发，完成值自动同步`"
+          />
         </el-card>
 
         <AllocationMatrixEditor

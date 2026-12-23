@@ -135,6 +135,21 @@ useAutoRefresh(() => loadAll(true), { skip: () => drawerVisible.value })
       </div>
 
       <el-alert
+        v-if="indicator.linkedFrom"
+        type="info"
+        :closable="false"
+        class="linked-from-alert"
+      >
+        <template #title>
+          已关联主计划《{{ indicator.linkedFrom.planName ?? '' }}》{{ indicator.linkedFrom.code }} {{ indicator.linkedFrom.name }}
+          <el-button link type="primary" @click="router.push(`/indicators/${indicator.linkedFrom.indicatorId}`)">
+            查看主指标
+          </el-button>
+        </template>
+        相同执行单元的任务由主计划统一下发与填报，本指标不再重复下发；完成值自动同步。
+      </el-alert>
+
+      <el-alert
         v-if="indicator.status === 'DISTRIBUTED' && !isArchived"
         type="info"
         :closable="false"

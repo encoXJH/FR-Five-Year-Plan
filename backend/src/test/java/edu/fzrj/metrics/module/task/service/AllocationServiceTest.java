@@ -6,6 +6,7 @@ import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import edu.fzrj.metrics.common.datascope.DataScopeService;
 import edu.fzrj.metrics.common.exception.BizException;
 import edu.fzrj.metrics.module.indicator.entity.Indicator;
+import edu.fzrj.metrics.module.indicator.mapper.IndicatorLinkMapper;
 import edu.fzrj.metrics.module.indicator.service.IndicatorService;
 import edu.fzrj.metrics.module.plan.entity.Plan;
 import edu.fzrj.metrics.module.plan.service.PlanService;
@@ -83,6 +84,8 @@ class AllocationServiceTest {
     private UserRoleMapper userRoleMapper;
     @Mock
     private UserUnitService userUnitService;
+    @Mock
+    private IndicatorLinkMapper indicatorLinkMapper;
 
     @InjectMocks
     private AllocationService allocationService;

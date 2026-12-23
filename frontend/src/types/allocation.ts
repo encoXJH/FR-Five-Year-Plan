@@ -10,6 +10,8 @@ export interface AllocationRow {
   unit: UnitRef
   owner: UserRef | null
   isHistorical: boolean
+  /** true 表示相同学院任务已关联主计划，只读并参与合计 */
+  linked?: boolean
   yearTargets: YearTarget[]
 }
 

@@ -134,6 +134,13 @@ describe('用户添加页角色与干事归属', () => {
     listUsersMock.mockResolvedValue({ items: [], total: 0, page: 1, pageSize: 100 })
   })
 
+  it('初始密码默认填入统一初始密码', async () => {
+    const { html, state } = await renderPage(['ADMIN'])
+
+    expect(state.form.password).toBe('fzrj@12345678')
+    expect(html).toContain('fzrj@12345678')
+  })
+
   it('ADMIN 角色多选控件包含干事，管理角色仍按数组多选提交', async () => {
     const { html, state } = await renderPage(['ADMIN'])
 

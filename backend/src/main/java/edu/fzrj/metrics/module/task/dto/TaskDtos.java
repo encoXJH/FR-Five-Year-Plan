@@ -97,7 +97,8 @@ public final class TaskDtos {
             Boolean isHistorical,
             UnitRef unit,
             UserRef owner,
-            List<YearTargetView> yearTargets) {
+            List<YearTargetView> yearTargets,
+            Boolean linked) {
     }
 
     /** 分解矩阵响应（API 约定 16.3；rows 为当前矩阵内容） */

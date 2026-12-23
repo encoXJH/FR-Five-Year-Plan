@@ -116,6 +116,7 @@ public class TodoService {
         LambdaQueryWrapper<Task> query = new LambdaQueryWrapper<Task>()
                 .eq(Task::getIsHistorical, false)
                 .eq(Task::getDeleted, 0L)
+                .isNull(Task::getLinkedSourceTaskId)
                 .in(Task::getStatus, List.of("DISTRIBUTED", "IN_PROGRESS"));
         query.and(scope -> {
             if (unitScope) {

@@ -36,7 +36,7 @@ import { canWriteTask, formatDeadline, primaryTaskIndicator, progressPercentage 
 import { CALIBER_INPUT_FIELDS } from '@/utils/submission'
 import type { FileInfo, FileView } from '@/types/file'
 import type { StatCaliber } from '@/types/enums'
-import type { MetricValue, SubmissionListItem } from '@/types/submission'
+import type { MetricValue, SubmissionDetail, SubmissionListItem } from '@/types/submission'
 import type { TaskDetail, TaskYearItem } from '@/types/task'
 
 const route = useRoute()
@@ -178,12 +178,39 @@ function markDirty(): void {
   if (!initializing && !formReadonly.value && !yearLocked.value) dirty.value = true
 }
 
-function populate(): void {
-  initializing = true
+function toBoundFileInfo(view: FileView | FileInfo, bizType: FileInfo['bizType']): FileInfo {
+  return {
+    ...view,
+    bizType,
+    status: 'BOUND',
+    transcodeStatus: null,
+    uploadedAt: '',
+    uploadedBy: null,
+  } as FileInfo
+}
+
+let populateGeneration = 0
+
+async function populate(): Promise<void> {
+  const generation = ++populateGeneration
   const target = isHistorical.value ? latestSubmission.value : editableSubmission.value
+  let detail: SubmissionDetail | null = null
+  if (target?.id) {
+    try {
+      detail = await getSubmission(target.id)
+    } catch {
+      detail = null
+    }
+    if (generation !== populateGeneration) return
+    const currentId = isHistorical.value ? latestSubmission.value?.id : editableSubmission.value?.id
+    if (currentId !== target.id) return
+    if (dirty.value) return
+  }
+  const source: SubmissionListItem | SubmissionDetail | null = detail ?? target
+  initializing = true
   editingId.value = isHistorical.value ? null : (target?.id ?? null)
-  editingVersion.value = isHistorical.value ? 0 : (target?.version ?? 0)
-  const item = target?.value ?? {}
+  editingVersion.value = isHistorical.value ? 0 : (source?.version ?? 0)
+  const item = source?.value ?? {}
   value.value = {
     amount: item.amount ?? null,
     total: item.total ?? null,
@@ -192,46 +219,20 @@ function populate(): void {
     percent: item.percent ?? null,
     achieved: item.achieved ?? null,
   }
-  const parts = parseSubmissionRemark(target?.remark)
+  const parts = parseSubmissionRemark(source?.remark)
   completionDate.value = caliber.value === 'BOOLEAN' ? parts.completionDate : ''
   remark.value = parts.remark
-  sourceNote.value = target?.sourceNote ?? ''
+  sourceNote.value = source?.sourceNote ?? ''
   proxyReason.value = ''
-  fileIds.value = target?.files?.map((file) => file.id) ?? target?.fileIds ?? []
-  initialFiles.value = target?.files ?? []
-  expenseAmount.value = target?.expenseAmount != null ? String(target.expenseAmount) : ''
-  budgetFileIds.value = []
-  budgetInitialFiles.value = []
+  fileIds.value = source?.files?.map((file) => file.id) ?? source?.fileIds ?? []
+  initialFiles.value = (source?.files ?? []).map((file) => toBoundFileInfo(file, 'SUBMISSION_ATTACHMENT'))
+  expenseAmount.value = source?.expenseAmount != null ? String(source.expenseAmount) : ''
+  const budgetFiles = (detail?.budgetFiles ?? []).map((file) => toBoundFileInfo(file, 'BUDGET_ATTACHMENT'))
+  budgetFileIds.value = budgetFiles.map((file) => file.id)
+  budgetInitialFiles.value = budgetFiles
+  budgetFilesKey.value += 1
   dirty.value = false
   initializing = false
-}
-
-function toBudgetFileInfo(view: FileView): FileInfo {
-  return {
-    id: view.id,
-    fileName: view.fileName,
-    size: view.size,
-    mimeType: view.mimeType,
-    category: view.category,
-    bizType: 'BUDGET_ATTACHMENT',
-    status: 'BOUND',
-    transcodeStatus: null,
-    uploadedAt: '',
-    uploadedBy: null,
-  }
-}
-
-async function loadBudgetFiles(submissionId: string, generation: number): Promise<void> {
-  try {
-    const detail = await getSubmission(submissionId)
-    if (generation !== reloadGeneration) return
-    expenseAmount.value = detail.expenseAmount != null ? String(detail.expenseAmount) : ''
-    budgetFileIds.value = detail.budgetFiles?.map((file) => file.id) ?? []
-    budgetInitialFiles.value = (detail.budgetFiles ?? []).map(toBudgetFileInfo)
-    budgetFilesKey.value += 1
-  } catch {
-    // 拦截器已提示
-  }
 }
 
 // 实时计算
@@ -285,9 +286,7 @@ async function reload(): Promise<void> {
     if (generation !== reloadGeneration) return
     task.value = detail
     submissions.value = list
-    populate()
-    const budgetTarget = isHistorical.value ? latestSubmission.value : editableSubmission.value
-    if (budgetTarget) void loadBudgetFiles(budgetTarget.id, generation)
+    void populate()
   } catch {
     if (generation === reloadGeneration) loadFailed.value = true
   } finally {

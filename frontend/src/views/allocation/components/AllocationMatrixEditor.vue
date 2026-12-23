@@ -673,6 +673,7 @@ defineExpose({
                 <span class="mono">{{ row.unitCode }}</span>
                 {{ row.unitName }}
                 <el-tag v-if="row.isHistorical" type="info" size="small" effect="plain">历史只读</el-tag>
+                <el-tag v-else-if="row.linked" type="info" size="small" effect="plain">关联主计划只读</el-tag>
               </template>
             </el-table-column>
             <el-table-column label="学院负责人" width="150" prop="__owner__">
@@ -789,6 +790,7 @@ defineExpose({
                   <span class="mono">{{ row.unitCode }}</span> {{ row.unitName }}
                 </div>
                 <el-tag v-if="row.isHistorical" type="info" size="small" effect="plain">历史只读</el-tag>
+                <el-tag v-else-if="row.linked" type="info" size="small" effect="plain">关联主计划只读</el-tag>
               </div>
               <div class="mobile-owner-field">
                 <label>学院负责人</label>

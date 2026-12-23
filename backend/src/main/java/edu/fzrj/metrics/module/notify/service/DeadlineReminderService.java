@@ -130,6 +130,7 @@ public class DeadlineReminderService {
                         .in(Task::getId, years.stream().map(TaskYear::getTaskId).distinct().toList())
                         .eq(Task::getIsHistorical, false)
                         .eq(Task::getDeleted, 0L)
+                        .isNull(Task::getLinkedSourceTaskId)
                         .in(Task::getStatus, ReminderRules.REMINDABLE_TASK_STATUS))
                 .stream().collect(Collectors.toMap(Task::getId, Function.identity()));
         if (taskMap.isEmpty()) {

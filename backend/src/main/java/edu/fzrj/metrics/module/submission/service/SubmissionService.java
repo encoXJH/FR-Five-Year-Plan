@@ -218,6 +218,7 @@ public class SubmissionService {
         Submission submission = requireSubmission(submissionId);
         Task task = taskService.requireCurrentTask(submission.getTaskId());
         requireTaskSubmitter(task, null);
+        requireNotLinkedTask(task);
         requireFillableYear(submission.getPlanId(), submission.getYear());
         if (!EDITABLE_STATUSES.contains(submission.getStatus())) {
             throw new BizException(ErrorCode.SUBMISSION_STATUS_INVALID, "只有草稿 / 已驳回 / 已撤回的填报可以修改");
@@ -447,6 +448,14 @@ public class SubmissionService {
     private void requireTaskFillable(Task task) {
         if (!"DISTRIBUTED".equals(task.getStatus()) && !"IN_PROGRESS".equals(task.getStatus())) {
             throw new BizException(ErrorCode.SUBMISSION_STATUS_INVALID, "任务尚未下发，不能填报");
+        }
+        requireNotLinkedTask(task);
+    }
+
+    /** 相同任务已关联主计划时，镜像任务不再重复填报 */
+    private void requireNotLinkedTask(Task task) {
+        if (task.getLinkedSourceTaskId() != null) {
+            throw new BizException(ErrorCode.PARAM_INVALID, "该任务已关联主计划任务，请在主任务填报");
         }
     }
 

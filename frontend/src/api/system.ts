@@ -2,6 +2,8 @@ import { http } from '@/utils/request'
 import type { PageResult } from '@/types/api'
 import type {
   DictItem,
+  LoginLockClearResult,
+  LoginLockItem,
   MajorGroup,
   MajorGroupSaveRequest,
   OrgDepartmentNode,
@@ -124,6 +126,16 @@ export function setUserRoles(
   data: SetUserRolesRequest,
 ): Promise<{ user: SystemUser }> {
   return http.put(`/users/${userId}/roles`, data)
+}
+
+/** GET /users/login-locks（system:manage；仅 ADMIN；登录失败次数>0 或仍在锁定的账号） */
+export function listLoginLocks(): Promise<LoginLockItem[]> {
+  return http.get('/users/login-locks')
+}
+
+/** POST /users/login-locks/clear（system:manage；仅 ADMIN；清零全部登录失败次数并解除锁定） */
+export function clearLoginLocks(): Promise<LoginLockClearResult> {
+  return http.post('/users/login-locks/clear')
 }
 
 /** POST /users/{userId}/password-reset（API 15.10；重置后吊销该用户全部 refreshToken） */

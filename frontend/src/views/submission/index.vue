@@ -189,7 +189,6 @@ const initialFiles = ref<FileInfo[]>([])
 const budgetFileIds = ref<string[]>([])
 const budgetInitialFiles = ref<FileInfo[]>([])
 const budgetFilesKey = ref(0)
-const budgetFilesLoading = ref(false)
 const editingId = ref<string | null>(null)
 const editingVersion = ref(0)
 const dirty = ref(false)
@@ -210,10 +209,10 @@ function markDirty(): void {
   dirty.value = true
 }
 
-function toBudgetFileInfo(view: FileView): FileInfo {
+function toBoundFileInfo(view: FileView | FileInfo, bizType: FileInfo['bizType']): FileInfo {
   return {
     ...view,
-    bizType: 'BUDGET_ATTACHMENT',
+    bizType,
     status: 'BOUND',
     transcodeStatus: null,
     uploadedAt: '',
@@ -226,48 +225,42 @@ let budgetLoadGeneration = 0
 async function populate(): Promise<void> {
   const generation = ++budgetLoadGeneration
   const target = isHistorical.value ? latestSubmission.value : editableSubmission.value
+  let detail: SubmissionDetail | null = null
+  if (target?.id) {
+    try {
+      detail = await getSubmission(target.id)
+    } catch {
+      detail = null
+    }
+    if (generation !== budgetLoadGeneration) return
+    const currentId = isHistorical.value ? latestSubmission.value?.id : editableSubmission.value?.id
+    if (currentId !== target.id) return
+    if (dirty.value || fileIdsDirty.value || budgetFilesDirty.value) return
+  }
+  const source: SubmissionListItem | SubmissionDetail | null = detail ?? target
   editingId.value = isHistorical.value ? null : (target?.id ?? null)
-  editingVersion.value = isHistorical.value ? 0 : (target?.version ?? 0)
-  const value = target?.value ?? {}
+  editingVersion.value = isHistorical.value ? 0 : (source?.version ?? 0)
+  const value = source?.value ?? {}
   form.amount = value.amount ?? undefined
   form.total = value.total ?? undefined
   form.numerator = value.numerator ?? undefined
   form.denominator = value.denominator ?? undefined
   form.percent = percentToDisplay(value.percent)
   form.achieved = value.achieved ?? null
-  const remarkParts = parseSubmissionRemark(target?.remark)
+  const remarkParts = parseSubmissionRemark(source?.remark)
   form.completionDate = caliber.value === 'BOOLEAN' ? remarkParts.completionDate : ''
   form.remark = remarkParts.remark
-  form.sourceNote = target?.sourceNote ?? ''
+  form.sourceNote = source?.sourceNote ?? ''
   form.reason = ''
-  form.expenseAmount = target?.expenseAmount ?? undefined
-  fileIds.value = target?.files?.map((file) => file.id) ?? target?.fileIds ?? []
-  initialFiles.value = target?.files ?? []
-  const budgetViews = (target as SubmissionDetail | null)?.budgetFiles
-  const budgetFiles = (budgetViews ?? []).map(toBudgetFileInfo)
+  form.expenseAmount = source?.expenseAmount ?? undefined
+  const files = (source?.files ?? []).map((file) => toBoundFileInfo(file, 'SUBMISSION_ATTACHMENT'))
+  fileIds.value = source?.files?.map((file) => file.id) ?? source?.fileIds ?? []
+  initialFiles.value = files
+  const budgetFiles = (detail?.budgetFiles ?? []).map((file) => toBoundFileInfo(file, 'BUDGET_ATTACHMENT'))
   budgetInitialFiles.value = budgetFiles
   budgetFileIds.value = budgetFiles.map((file) => file.id)
   budgetFilesKey.value += 1
   dirty.value = false
-  const id = editingId.value
-  if (budgetViews || !id) {
-    budgetFilesLoading.value = false
-    return
-  }
-  budgetFilesLoading.value = true
-  try {
-    const detail = await getSubmission(id)
-    if (generation !== budgetLoadGeneration || editingId.value !== id) return
-    if (dirty.value || fileIdsDirty.value || budgetFilesDirty.value) return
-    const files = (detail.budgetFiles ?? []).map(toBudgetFileInfo)
-    budgetInitialFiles.value = files
-    budgetFileIds.value = files.map((file) => file.id)
-    budgetFilesKey.value += 1
-  } catch {
-    /* 预算佐证加载失败不阻断填报 */
-  } finally {
-    if (generation === budgetLoadGeneration) budgetFilesLoading.value = false
-  }
 }
 
 // ---------- 实时计算展示 ----------
@@ -932,8 +925,8 @@ useAutoRefresh(() => reload(true), { skip: () => dirty.value || fileIdsDirty.val
       <div v-if="yearItem && !formReadonly && !yearLocked" class="sticky-bar">
         <span class="submit-flow-hint">{{ submitFlowHint }}</span>
         <el-button @click="goBack">取消</el-button>
-        <el-button :loading="saving" :disabled="submitting || budgetFilesLoading" @click="handleSaveDraft">存草稿</el-button>
-        <el-button type="primary" :loading="submitting" :disabled="saving || budgetFilesLoading" @click="handleSubmit">
+        <el-button :loading="saving" :disabled="submitting" @click="handleSaveDraft">存草稿</el-button>
+        <el-button type="primary" :loading="submitting" :disabled="saving" @click="handleSubmit">
           {{ submitButtonText }}
         </el-button>
       </div>

@@ -18,6 +18,17 @@ export interface YearTarget {
   target: number | boolean | null
 }
 
+/** 关联主指标引用：关联指标展示“已关联主计划”时使用 */
+export interface IndicatorLinkRef {
+  linkId: string
+  planId: string
+  planName: string | null
+  indicatorId: string
+  code: string | null
+  name: string | null
+  sourceNote: string | null
+}
+
 /** 指标（A / A+ 同表，level 区分） */
 export interface Indicator {
   id: string
@@ -58,6 +69,8 @@ export interface Indicator {
   version: number
   createdAt: string
   updatedAt: string
+  /** 非空表示本指标为关联指标：相同学院任务由主计划统一下发与填报，完成值自动同步 */
+  linkedFrom?: IndicatorLinkRef | null
 }
 
 /** GET /plans/{planId}/indicators?view=tree 树节点 */

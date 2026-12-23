@@ -406,6 +406,44 @@ class UserAdminServiceTest {
     }
 
     @Test
+    void 非管理员不能查询或清除登录锁定() {
+        security = Mockito.mockStatic(SecurityUtils.class);
+        security.when(() -> SecurityUtils.hasRole("ADMIN")).thenReturn(false);
+
+        assertThrows(BizException.class, () -> userAdminService.loginLocks());
+        assertThrows(BizException.class, () -> userAdminService.clearLoginLocks());
+    }
+
+    @Test
+    void 管理员查询并清除登录锁定() {
+        security = Mockito.mockStatic(SecurityUtils.class);
+        security.when(() -> SecurityUtils.hasRole("ADMIN")).thenReturn(true);
+        SysUser locked = new SysUser();
+        locked.setId(5L);
+        locked.setUsername("locked");
+        locked.setName("锁定用户");
+        locked.setLoginFailCount(5);
+        locked.setLockedUntil(LocalDateTime.now().plusMinutes(10));
+        locked.setIsEnabled(true);
+        SysUser failed = new SysUser();
+        failed.setId(6L);
+        failed.setUsername("failed");
+        failed.setName("失败计数用户");
+        failed.setLoginFailCount(2);
+        failed.setIsEnabled(true);
+        when(sysUserMapper.selectList(any())).thenReturn(List.of(locked, failed));
+        when(sysUserMapper.update(isNull(), any())).thenReturn(2);
+
+        List<SystemDtos.LoginLockItem> locks = userAdminService.loginLocks();
+        SystemDtos.LoginLockClearResult result = userAdminService.clearLoginLocks();
+
+        assertEquals(2, locks.size());
+        assertTrue(locks.get(0).locked());
+        assertFalse(locks.get(1).locked());
+        assertEquals(2, result.clearedCount());
+    }
+
+    @Test
     void 管理员人员目录不附加目录可见性限制() {
         security = Mockito.mockStatic(SecurityUtils.class);
         security.when(() -> SecurityUtils.hasRole("ADMIN")).thenReturn(true);

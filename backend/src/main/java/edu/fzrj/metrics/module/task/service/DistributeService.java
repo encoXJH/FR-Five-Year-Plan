@@ -103,6 +103,7 @@ public class DistributeService {
                 .eq(Task::getDeleted, 0L));
         Set<Long> indicatorsWithPending = expandedTasks.stream()
                 .filter(t -> !Boolean.TRUE.equals(t.getIsHistorical()))
+                .filter(t -> t.getLinkedSourceTaskId() == null)
                 .filter(t -> "PENDING_DISTRIBUTION".equals(t.getStatus()))
                 .map(Task::getIndicatorId)
                 .collect(Collectors.toSet());
@@ -146,6 +147,7 @@ public class DistributeService {
 
         List<Task> pending = tasks.stream()
                 .filter(t -> !Boolean.TRUE.equals(t.getIsHistorical()))
+                .filter(t -> t.getLinkedSourceTaskId() == null)
                 .filter(t -> "PENDING_DISTRIBUTION".equals(t.getStatus()))
                 .toList();
         List<String> missingOwner = pending.stream()

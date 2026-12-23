@@ -61,13 +61,14 @@ public class IndicatorService {
     private final DataScopeService dataScopeService;
     private final PlanReadScopeService planReadScopeService;
     private final TaskReadScopeService taskReadScopeService;
+    private final IndicatorLinkService indicatorLinkService;
 
     public IndicatorService(IndicatorMapper indicatorMapper, IndicatorYearTargetMapper yearTargetMapper,
                             DirectionMapper directionMapper, OrgUnitMapper orgUnitMapper,
                             TaskMapper taskMapper, SubmissionMapper submissionMapper,
                             PlanService planService, UserRefResolver userRefResolver,
                             DataScopeService dataScopeService, PlanReadScopeService planReadScopeService,
-                            TaskReadScopeService taskReadScopeService) {
+                            TaskReadScopeService taskReadScopeService, IndicatorLinkService indicatorLinkService) {
         this.indicatorMapper = indicatorMapper;
         this.yearTargetMapper = yearTargetMapper;
         this.directionMapper = directionMapper;
@@ -79,6 +80,7 @@ public class IndicatorService {
         this.dataScopeService = dataScopeService;
         this.planReadScopeService = planReadScopeService;
         this.taskReadScopeService = taskReadScopeService;
+        this.indicatorLinkService = indicatorLinkService;
     }
 
     // ---------------- 查询 ----------------
@@ -111,10 +113,12 @@ public class IndicatorService {
         Map<Long, SysUser> users = userRefResolver.mapOf(effectiveOwners.values());
         Map<Long, List<IndicatorDtos.YearTargetView>> targetViews = targetViewsOf(scoped);
         Map<Long, BigDecimal> spentByA = spentBudgetByTopA(planId, all);
+        Map<Long, IndicatorDtos.LinkRef> linkedFromMap = indicatorLinkService.linkedFromMap(
+                scoped.stream().map(Indicator::getId).toList());
         boolean treeView = "tree".equalsIgnoreCase(view == null ? "" : view);
         if (!treeView) {
             return matched.stream()
-                    .map(i -> toNode(i, directions, effectiveOwners, users, targetViews, spentByA, List.of()))
+                    .map(i -> toNode(i, directions, effectiveOwners, users, targetViews, spentByA, linkedFromMap, List.of()))
                     .toList();
         }
         Set<Long> matchedIds = matched.stream().map(Indicator::getId).collect(Collectors.toSet());
@@ -127,9 +131,9 @@ public class IndicatorService {
                 continue;
             }
             List<IndicatorDtos.TreeNode> childNodes = children.stream()
-                    .map(c -> toNode(c, directions, effectiveOwners, users, targetViews, spentByA, List.of()))
+                    .map(c -> toNode(c, directions, effectiveOwners, users, targetViews, spentByA, linkedFromMap, List.of()))
                     .toList();
-            roots.add(toNode(a, directions, effectiveOwners, users, targetViews, spentByA, childNodes));
+            roots.add(toNode(a, directions, effectiveOwners, users, targetViews, spentByA, linkedFromMap, childNodes));
         }
         return roots;
     }
@@ -306,6 +310,12 @@ public class IndicatorService {
                 throw new BizException(ErrorCode.PARAM_INVALID, "字段 " + readonly + " 不能修改");
             }
         }
+        if (patch.has("statCaliber") && indicatorLinkService.hasActiveLink(indicatorId)) {
+            String nextCaliber = patch.isNull("statCaliber") ? null : patch.text("statCaliber");
+            if (!Objects.equals(indicator.getStatCaliber(), nextCaliber)) {
+                throw new BizException(ErrorCode.PARAM_INVALID, "指标已关联其他计划，不能修改统计口径");
+            }
+        }
         if (patch.has("name")) {
             String name = patch.text("name");
             if (!StringUtils.hasText(name) || name.length() > 200) {
@@ -455,6 +465,9 @@ public class IndicatorService {
         Plan plan = planService.requirePlan(indicator.getPlanId());
         planService.requireNotArchived(plan);
         dataScopeService.canAccessIndicatorOwner(effectiveOwnerOf(indicator));
+        if (indicatorLinkService.hasActiveLink(indicatorId)) {
+            throw new BizException(ErrorCode.PARAM_INVALID, "指标已关联其他计划，请先解除关联后再删除");
+        }
         if (hasDistributedScope(indicator)) {
             throw new BizException(ErrorCode.INDICATOR_DISTRIBUTED);
         }
@@ -862,7 +875,8 @@ public class IndicatorService {
 
     private LambdaQueryWrapper<Task> taskRelationQuery(Indicator indicator) {
         LambdaQueryWrapper<Task> query = new LambdaQueryWrapper<Task>()
-                .eq(Task::getDeleted, 0L);
+                .eq(Task::getDeleted, 0L)
+                .isNull(Task::getLinkedSourceTaskId);
         if (IndicatorRules.LEVEL_A_PLUS.equals(indicator.getLevel())) {
             return query.eq(Task::getIndicatorId, indicator.getId());
         }
@@ -955,6 +969,7 @@ public class IndicatorService {
                                           Map<Long, Long> effectiveOwners, Map<Long, SysUser> users,
                                           Map<Long, List<IndicatorDtos.YearTargetView>> targetViews,
                                           Map<Long, BigDecimal> spentByA,
+                                          Map<Long, IndicatorDtos.LinkRef> linkedFromMap,
                                           List<IndicatorDtos.TreeNode> children) {
         Direction direction = indicator.getDirectionId() == null ? null : directions.get(indicator.getDirectionId());
         boolean quantifiable = IndicatorRules.isQuantifiable(indicator.getLevel(), indicator.getIsQuantifiable());
@@ -975,7 +990,8 @@ public class IndicatorService {
                 levelA ? indicator.getTotalBudget() : null,
                 levelA ? spentByA.getOrDefault(indicator.getId(), BigDecimal.ZERO) : null,
                 quantifiable ? targetViews.getOrDefault(indicator.getId(), List.of()) : List.of(),
-                indicator.getStatus(), indicator.getSort(), indicator.getVersion(), children);
+                indicator.getStatus(), indicator.getSort(), indicator.getVersion(), children,
+                linkedFromMap.get(indicator.getId()));
     }
 
     // ---------------- 预算汇总 ----------------
@@ -1111,7 +1127,8 @@ public class IndicatorService {
                 spentOfIndicator(indicator),
                 userRefResolver.refOf(effectiveOwners.get(indicator.getId()), users),
                 indicator.getSort(), indicator.getStatus(), yearTargets, children, bSummaries,
-                indicator.getVersion(), indicator.getCreatedAt(), indicator.getUpdatedAt());
+                indicator.getVersion(), indicator.getCreatedAt(), indicator.getUpdatedAt(),
+                indicatorLinkService.linkedFrom(indicator.getId()));
     }
 
     /** BOOLEAN 口径：库存 1/NULL，接口出参 true/null（API 约定 3.6） */

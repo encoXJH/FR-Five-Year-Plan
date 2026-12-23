@@ -14,6 +14,7 @@ export interface MatrixRow {
   unitName: string
   ownerId: string | null
   isHistorical: boolean
+  linked?: boolean
   taskStatus: TaskStatus | null
   targets: MatrixTargets
 }
@@ -63,6 +64,7 @@ export function allocationToMatrixRows(
       unitName: row.unit.name,
       ownerId: row.owner?.id ?? null,
       isHistorical: row.isHistorical,
+      ...(row.linked === true ? { linked: true } : {}),
       taskStatus: row.taskStatus,
       targets,
     }
@@ -92,9 +94,12 @@ export function canAssignNewB(unit: {
   return unit.isEnabled === true && unit.isBAssignable === true
 }
 
-/** 本地新增或待下发学院可编辑并进入本次下发；已生效及历史任务只读。 */
-export function isPendingAllocationRow(row: Pick<MatrixRow, 'isHistorical' | 'taskStatus'>): boolean {
+/** 本地新增或待下发学院可编辑并进入本次下发；已生效、历史及已关联主计划的任务只读。 */
+export function isPendingAllocationRow(
+  row: Pick<MatrixRow, 'isHistorical' | 'taskStatus' | 'linked'>,
+): boolean {
   return !row.isHistorical
+    && row.linked !== true
     && (row.taskStatus === null || row.taskStatus === 'PENDING_DISTRIBUTION')
 }
 
@@ -207,7 +212,8 @@ export function isSummaryBalanced(summary: AllocationYearSummary[]): boolean {
 
 /** 缺负责人的行（有目标但未指定学院负责人，下发时 50002） */
 export function rowsMissingOwner(rows: MatrixRow[]): MatrixRow[] {
-  return rows.filter((row) => !row.isHistorical && rowHasTarget(row.targets) && !row.ownerId)
+  return rows.filter((row) => !row.isHistorical && row.linked !== true
+    && rowHasTarget(row.targets) && !row.ownerId)
 }
 
 /** 百分比输入框显示值（存储小数 ×100，最多 4 位小数） */

@@ -72,6 +72,8 @@ class IndicatorServiceTest {
     private PlanReadScopeService planReadScopeService;
     @Mock
     private TaskReadScopeService taskReadScopeService;
+    @Mock
+    private IndicatorLinkService indicatorLinkService;
 
     @InjectMocks
     private IndicatorService indicatorService;

@@ -853,6 +853,9 @@ GET /api/v1/tasks?sort=dueDate:asc,code:asc
 | POST ⚡ | `/tasks/{taskId}/accept` | 历史兼容接口；现行学院角色不再分配此权限，下发后无需接收即可按年度状态填报 | `task:accept` |
 | POST ⚡ | `/task-completion-links` | 创建任务完成进度直接关联，请求 `{ taskAId, taskBId, sourceNote? }`；ID 按字符串传输，来源说明不超过 500 字；允许跨计划，双方须为非历史任务且统计口径一致，同一任务自关联或重复活跃关联返回 10001；建联后立即双向重算各年度既有审核进度 | `system:manage` |
 | GET | `/task-completion-links` | 关联列表；可选 `taskId` 过滤任一侧包含该任务的直接关联 | `system:manage` |
+| POST ⚡ | `/indicator-links` | 创建跨计划相同任务指标关联，请求 `{ sourceIndicatorId, linkedIndicatorId, sourceNote? }`；双方须为不同计划、统计口径一致的 A 级指标，任一方已存在活跃关联返回 10001；关联指标同执行单元任务写入 `linkedSourceTaskId` 成为镜像任务并自动建立/复用完成值直接关联，存在未通过填报时拒绝；返回关联视图（含计划名、指标编号与名称） | `system:manage` |
+| GET | `/indicator-links` | 指标关联列表；可选 `planId` 或 `indicatorId` 过滤，无参数时按当前账号可见计划过滤 | 已登录（按计划数据范围） |
+| DELETE | `/indicator-links/{linkId}` | 解除指标关联，请求 `{ version, reason }`（原因必填，版本冲突 10005）；清空镜像任务的 `linkedSourceTaskId`，保留既有完成值直接关联 | `system:manage` |
 
 > 任务干事整体保存示例：`PUT /tasks/1930000000000000001`，请求体 `{ "staffIds": ["1930000000000000101", "1930000000000000102"], "version": 3 }`；全部移除时 `staffIds` 传 `[]`。响应为更新后的任务详情。任务版本冲突返回 `409 + 10005`，非同学院 UNIT_OWNER 或候选人不符合启用、纯 STAFF 和任务单元要求时整体拒绝，不产生部分分配。
 >
@@ -861,6 +864,8 @@ GET /api/v1/tasks?sort=dueDate:asc,code:asc
 > 历史 B 的确认接收、填报写入、提交、撤回、单笔/批量审核、调整发起或处理、补做及年度批处理写入，均由服务端统一返回 `409 + 50006（TASK_HISTORICAL_READ_ONLY）`；批量请求混入历史任务时不得部分写入。历史记录查询不受此限制。
 >
 > 创建完成进度关联时，按年度双侧重算双方既有审核进度；后续任一侧审核通过或驳回后，同时重算自身及直接关联任务的相同年度。候选仅取自身与直接邻居的 `ownActual*`，按统计口径和达成方向选择较优一份而不相加，再按本任务目标计算有效 `actual*`、`completionRate` 和 `isAchieved`，并刷新五年累计及 B→A 汇总。部分进度通过 `linkedSourceTaskYearId` 记录来源，仅关联值使本任务达标时设置 `linkedAchieved=true`；待审核不增加进度，来源下降或失效可回退。关联不生成填报、认定、材料或审核记录，也不读取邻居有效值继续传播。
+>
+> 指标关联后，镜像任务（`task.linkedSourceTaskId` 非空）不再重复下发与填报：`GET /tasks`、工作台、待办和提醒默认排除镜像任务，`GET /indicators/{id}` 的 `bSummaries` 与甘特图按非镜像任务返回；对镜像任务发起填报、编辑、提交、撤回、审核、干事分配、接收、调整、里程碑或依赖等写操作统一返回 10001；分解矩阵仍返回镜像行（`linked=true`，只读并参与合计），禁止修改、移出或为同单元新增重复行。镜像任务的 `task_year` 继续参与统计汇总，完成值通过既有直接关联同步。指标树节点与详情新增 `linkedFrom`（`linkId / planId / planName / indicatorId / code / name / sourceNote`），关联指标非空，主指标为 null。V48 已按既有跨计划任务关联回填 23 组指标关联（计划 1 为主指标、计划 2 为关联指标）并标记镜像任务。
 
 ### 15.5 填报（M4）与审核（M5）
 
@@ -1018,6 +1023,8 @@ LEADER 持有 `system:manage` 时，PC 只显示“执行单元、组织架构�
 | PUT | `/users/staff/{userId}/roles` | 可管理账号（归属本学院任意负责人的纯 STAFF、本人创建且同学院的 UNIT_OWNER）的 UNIT_OWNER / STAFF 单角色互转，必须带 version + reason；非 ADMIN 负责人仅可将 UNIT_OWNER 转为 STAFF，将干事提升为负责人返回 20004；转 STAFF 时其未归档培训采集表自动移交同单元的操作负责人（updateById 推进 version），操作人不在该单元时保留阻断；其余有效负责人引用、任务或培训分配、下属干事、草稿/待审填报及在途调整返回 40008；转 STAFF 写 owner_user_id=当前负责人，转 UNIT_OWNER 清空，createdBy 和历史不变，成功吊销 refreshToken | `user:create` + UNIT_OWNER |
 | DELETE | `/users/staff/{userId}` | 逻辑删除归属本学院任意负责人的纯 STAFF 及本人创建且同学院的 UNIT_OWNER，必须带 version + reason；阻断、关系清理和审计规则与 ADMIN 删除一致，他人创建的 UNIT_OWNER、多角色或外院返回 20005 | `user:create` + UNIT_OWNER |
 | GET | `/users/options` | 用户选项（负责人选择等轻量场景，返回启用用户的 id/name/username）；非 ADMIN 强制排除 directory_visible=false，ADMIN 可查看全部启用用户 | 已登录 |
+| GET | `/users/login-locks` | 查询连续登录失败次数大于 0 或仍在锁定中的未删除账号，返回 `userId / username / name / loginFailCount / lockedUntil / isEnabled / locked`；对应系统管理 ADMIN 专属“登录锁定”页签 | `system:manage`（仅 ADMIN，服务层复核） |
+| POST | `/users/login-locks/clear` | 清零全部未删除账号的 `login_fail_count` 并清除 `locked_until`，返回 `{ clearedCount }`；写入 `UNLOCK` 审计（resourceType=user，resourceId=login-locks） | `system:manage`（仅 ADMIN，服务层复核） |
 | PATCH | `/users/{userId}` | 修改或停用用户 | `system:manage`（仅 ADMIN，服务层复核） |
 | DELETE | `/users/{userId}` | 逻辑删除用户，请求体 `{ version, reason }`；禁止删除本人和最后一名启用 ADMIN，有效负责人引用、未删除下属干事、草稿/待审填报及在途调整须先处理。清理当前角色、学院、任务分配并吊销 refreshToken，保留历史业务字段及姓名 | `system:manage`（仅 ADMIN，服务层复核） |
 | PUT | `/users/{userId}/roles` | 设置用户角色（必须带 `reason`） | `system:manage`（仅 ADMIN，服务层复核） |

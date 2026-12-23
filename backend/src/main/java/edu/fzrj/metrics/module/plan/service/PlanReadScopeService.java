@@ -70,7 +70,8 @@ public class PlanReadScopeService {
         LoginUser user = SecurityUtils.getLoginUser();
         LambdaQueryWrapper<Task> query = new LambdaQueryWrapper<Task>()
                 .eq(Task::getPlanId, planId)
-                .eq(Task::getDeleted, 0L);
+                .eq(Task::getDeleted, 0L)
+                .isNull(Task::getLinkedSourceTaskId);
         if (!dataScopeService.isAllData(user)) {
             List<Long> unitIds = dataScopeService.isUnitScope(user) ? user.getUnitIds() : List.of();
             List<Long> ownedIndicatorIds = dataScopeService.isOwnerScope(user)

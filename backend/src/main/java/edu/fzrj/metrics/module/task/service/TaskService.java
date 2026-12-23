@@ -135,7 +135,9 @@ public class TaskService {
             throw new BizException(ErrorCode.PARAM_INVALID, "年度状态取值不合法：" + query.getYearStatus());
         }
 
-        LambdaQueryWrapper<Task> wrapper = new LambdaQueryWrapper<Task>().eq(Task::getDeleted, 0L);
+        LambdaQueryWrapper<Task> wrapper = new LambdaQueryWrapper<Task>()
+                .eq(Task::getDeleted, 0L)
+                .isNull(Task::getLinkedSourceTaskId);
         List<Long> existingPlanIds = planMapper.selectList(new LambdaQueryWrapper<Plan>()
                         .eq(Plan::getDeleted, 0L)
                         .select(Plan::getId))
@@ -211,6 +213,9 @@ public class TaskService {
     public Task requireCurrentTask(Task task) {
         if (Boolean.TRUE.equals(task.getIsHistorical())) {
             throw new BizException(ErrorCode.TASK_HISTORICAL_READ_ONLY);
+        }
+        if (task.getLinkedSourceTaskId() != null) {
+            throw new BizException(ErrorCode.PARAM_INVALID, "该任务已关联主计划任务，请在主任务操作");
         }
         return task;
     }

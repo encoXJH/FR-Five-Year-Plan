@@ -34,6 +34,10 @@ public class Task {
     @JsonSerialize(using = ToStringSerializer.class)
     private Long topIndicatorId;
 
+    /** 关联主任务，引用 task.id；非空表示该任务是关联指标的镜像任务，不重复下发与填报 */
+    @JsonSerialize(using = ToStringSerializer.class)
+    private Long linkedSourceTaskId;
+
     /** 承接执行单元，引用 org_unit.id */
     @JsonSerialize(using = ToStringSerializer.class)
     private Long unitId;

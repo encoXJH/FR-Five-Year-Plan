@@ -1,6 +1,7 @@
 package edu.fzrj.metrics.module.system.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.fasterxml.jackson.databind.JsonNode;
 import edu.fzrj.metrics.common.api.FieldError;
@@ -385,6 +386,37 @@ public class UserAdminService {
             throw new BizException(ErrorCode.VERSION_CONFLICT, "用户已被他人修改，请刷新后重试");
         }
         revokeAllRefreshTokens(userId);
+    }
+
+    // ---------------- 登录失败锁定 ----------------
+
+    public List<SystemDtos.LoginLockItem> loginLocks() {
+        requireAdmin();
+        LocalDateTime now = LocalDateTime.now();
+        return sysUserMapper.selectList(new LambdaQueryWrapper<SysUser>()
+                        .eq(SysUser::getDeleted, 0L)
+                        .and(w -> w.gt(SysUser::getLoginFailCount, 0)
+                                .or().gt(SysUser::getLockedUntil, now))
+                        .orderByDesc(SysUser::getLockedUntil)
+                        .orderByAsc(SysUser::getId))
+                .stream()
+                .map(u -> new SystemDtos.LoginLockItem(u.getId(), u.getUsername(), u.getName(),
+                        u.getLoginFailCount() == null ? 0 : u.getLoginFailCount(),
+                        u.getLockedUntil(), u.getIsEnabled(),
+                        u.getLockedUntil() != null && u.getLockedUntil().isAfter(now)))
+                .toList();
+    }
+
+    @Transactional
+    public SystemDtos.LoginLockClearResult clearLoginLocks() {
+        requireAdmin();
+        int cleared = sysUserMapper.update(null, new LambdaUpdateWrapper<SysUser>()
+                .eq(SysUser::getDeleted, 0L)
+                .and(w -> w.gt(SysUser::getLoginFailCount, 0)
+                        .or().isNotNull(SysUser::getLockedUntil))
+                .set(SysUser::getLoginFailCount, 0)
+                .set(SysUser::getLockedUntil, null));
+        return new SystemDtos.LoginLockClearResult(cleared);
     }
 
     // ---------------- 内部 ----------------

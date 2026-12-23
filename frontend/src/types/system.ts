@@ -158,6 +158,22 @@ export interface SetUserRolesRequest {
   version?: number
 }
 
+/** 登录失败锁定账号（GET /users/login-locks） */
+export interface LoginLockItem {
+  userId: string
+  username: string
+  name: string
+  loginFailCount: number
+  lockedUntil: string | null
+  isEnabled: boolean
+  locked: boolean
+}
+
+/** 清除登录锁定结果 */
+export interface LoginLockClearResult {
+  clearedCount: number
+}
+
 /** 自定义字典项（GET /dicts/{dictType}；PUT 整体替换，按 code 匹配） */
 export interface DictItem {
   /** 已存在项的 id（新增不传） */

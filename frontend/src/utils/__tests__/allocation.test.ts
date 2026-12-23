@@ -50,6 +50,7 @@ describe('isPendingAllocationRow', () => {
     expect(isPendingAllocationRow({ isHistorical: false, taskStatus: 'DISTRIBUTED' })).toBe(false)
     expect(isPendingAllocationRow({ isHistorical: false, taskStatus: 'IN_PROGRESS' })).toBe(false)
     expect(isPendingAllocationRow({ isHistorical: true, taskStatus: 'PENDING_DISTRIBUTION' })).toBe(false)
+    expect(isPendingAllocationRow({ isHistorical: false, taskStatus: 'PENDING_DISTRIBUTION', linked: true })).toBe(false)
   })
 })
 

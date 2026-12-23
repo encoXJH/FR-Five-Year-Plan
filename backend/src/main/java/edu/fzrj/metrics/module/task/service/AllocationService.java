@@ -5,6 +5,8 @@ import edu.fzrj.metrics.common.datascope.DataScopeService;
 import edu.fzrj.metrics.common.error.ErrorCode;
 import edu.fzrj.metrics.common.exception.BizException;
 import edu.fzrj.metrics.module.indicator.entity.Indicator;
+import edu.fzrj.metrics.module.indicator.entity.IndicatorLink;
+import edu.fzrj.metrics.module.indicator.mapper.IndicatorLinkMapper;
 import edu.fzrj.metrics.module.indicator.service.IndicatorService;
 import edu.fzrj.metrics.module.indicator.service.support.IndicatorRules;
 import edu.fzrj.metrics.module.plan.entity.Plan;
@@ -55,12 +57,14 @@ public class AllocationService {
     private final DataScopeService dataScopeService;
     private final UserRoleMapper userRoleMapper;
     private final UserUnitService userUnitService;
+    private final IndicatorLinkMapper indicatorLinkMapper;
 
     public AllocationService(IndicatorService indicatorService, PlanService planService,
                              TaskMapper taskMapper, TaskYearMapper taskYearMapper,
                              OrgUnitMapper orgUnitMapper, OrgUnitAdminService orgUnitAdminService,
                              UserRefResolver userRefResolver, DataScopeService dataScopeService,
-                             UserRoleMapper userRoleMapper, UserUnitService userUnitService) {
+                             UserRoleMapper userRoleMapper, UserUnitService userUnitService,
+                             IndicatorLinkMapper indicatorLinkMapper) {
         this.indicatorService = indicatorService;
         this.planService = planService;
         this.taskMapper = taskMapper;
@@ -71,6 +75,7 @@ public class AllocationService {
         this.dataScopeService = dataScopeService;
         this.userRoleMapper = userRoleMapper;
         this.userUnitService = userUnitService;
+        this.indicatorLinkMapper = indicatorLinkMapper;
     }
 
     /** 获取分解矩阵（含未保存过的空 rows）+ 合计校验 */
@@ -96,6 +101,13 @@ public class AllocationService {
         List<Integer> planYears = planYears(plan);
         Map<Long, Task> existingByUnit = tasksOf(indicator).stream()
                 .collect(Collectors.toMap(Task::getUnitId, Function.identity()));
+        IndicatorLink indicatorLink = indicatorLinkMapper.selectActiveByLinkedIndicatorId(indicator.getId());
+        Set<Long> linkedSourceUnits = indicatorLink == null ? Set.of() : taskMapper.selectList(
+                        new LambdaQueryWrapper<Task>()
+                                .eq(Task::getPlanId, indicatorLink.getSourcePlanId())
+                                .eq(Task::getIndicatorId, indicatorLink.getSourceIndicatorId())
+                                .eq(Task::getDeleted, 0L))
+                .stream().map(Task::getUnitId).filter(Objects::nonNull).collect(Collectors.toSet());
 
         Set<Long> seen = new java.util.HashSet<>();
         Map<Long, OrgUnit> units = new HashMap<>();
@@ -105,6 +117,9 @@ public class AllocationService {
                 throw new BizException(ErrorCode.PARAM_INVALID, "同一执行单元在矩阵中只能出现一次");
             }
             Task existing = existingByUnit.get(row.getUnitId());
+            if (existing == null && linkedSourceUnits.contains(row.getUnitId())) {
+                throw new BizException(ErrorCode.PARAM_INVALID, "该执行单元任务已关联主计划，不能重复分解");
+            }
             boolean historical = existing != null && Boolean.TRUE.equals(existing.getIsHistorical());
             boolean readOnlyTask = existing != null && !isEditableTask(existing);
             OrgUnit unit = readOnlyTask ? orgUnitAdminService.requireUnit(row.getUnitId())
@@ -136,6 +151,9 @@ public class AllocationService {
         Long userId = SecurityUtils.getUserId();
         for (Task task : existingByUnit.values()) {
             if (!isEditableTask(task) && !rowTargets.containsKey(task.getUnitId())) {
+                if (task.getLinkedSourceTaskId() != null) {
+                    throw new BizException(ErrorCode.PARAM_INVALID, "已关联主计划的任务不能移出分解矩阵");
+                }
                 if (Boolean.TRUE.equals(task.getIsHistorical())) {
                     throw new BizException(ErrorCode.TASK_HISTORICAL_READ_ONLY, "历史任务不能移出分解矩阵");
                 }
@@ -233,7 +251,8 @@ public class AllocationService {
             rows.add(new TaskDtos.AllocationRowView(task.getId(), task.getCode(), task.getStatus(),
                     task.getIsHistorical(),
                     unit == null ? null : new TaskDtos.UnitRef(unit.getId(), unit.getCode(), unit.getName()),
-                    userRefResolver.refOf(task.getOwnerId(), users), yearViews));
+                    userRefResolver.refOf(task.getOwnerId(), users), yearViews,
+                    task.getLinkedSourceTaskId() != null));
         }
         Map<Integer, BigDecimal> indicatorTargets = indicatorService.loadTargets(List.of(indicator.getId()))
                 .getOrDefault(indicator.getId(), Map.of());
@@ -277,14 +296,17 @@ public class AllocationService {
 
     private boolean isEditableTask(Task task) {
         return !Boolean.TRUE.equals(task.getIsHistorical())
+                && task.getLinkedSourceTaskId() == null
                 && "PENDING_DISTRIBUTION".equals(task.getStatus());
     }
 
     private void requireReadOnlyRowUnchanged(Task task, Long ownerId, Map<Integer, BigDecimal> targets,
                                              List<Integer> planYears) {
+        boolean linked = task.getLinkedSourceTaskId() != null;
         boolean historical = Boolean.TRUE.equals(task.getIsHistorical());
-        ErrorCode errorCode = historical ? ErrorCode.TASK_HISTORICAL_READ_ONLY : ErrorCode.TASK_DISTRIBUTED;
-        String taskLabel = historical ? "历史任务" : "已生效任务";
+        ErrorCode errorCode = linked ? ErrorCode.PARAM_INVALID
+                : historical ? ErrorCode.TASK_HISTORICAL_READ_ONLY : ErrorCode.TASK_DISTRIBUTED;
+        String taskLabel = linked ? "已关联主计划的任务" : historical ? "历史任务" : "已生效任务";
         if (!Objects.equals(task.getOwnerId(), ownerId)) {
             throw new BizException(errorCode, taskLabel + "的负责人不能修改");
         }

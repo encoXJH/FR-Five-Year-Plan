@@ -23,6 +23,7 @@ async function renderPage(): Promise<string> {
   for (const name of [
     'OrgUnitPanel', 'OrgStructurePanel', 'DirectionPanel', 'MajorGroupPanel', 'UserPanel',
     'RolePermissionPanel', 'DictPanel', 'SettingsPanel', 'FeishuPanel', 'FeishuBotPanel',
+    'LoginLockPanel',
   ]) {
     app.component(name, { template: '<div />' })
   }
@@ -41,7 +42,7 @@ describe('系统管理页签按角色显示', () => {
       expect(html).toContain(`>${label}</span>`)
     }
     expect((html.match(/class="system-tab"/g) ?? []).length).toBe(5)
-    for (const label of ['角色权限设置', '字典', '参数配置', '飞书集成', '双高管理平台机器人']) {
+    for (const label of ['登录锁定', '角色权限设置', '字典', '参数配置', '飞书集成', '双高管理平台机器人']) {
       expect(html).not.toContain(`>${label}</span>`)
     }
   })
@@ -50,7 +51,8 @@ describe('系统管理页签按角色显示', () => {
     roles = ['ADMIN']
     const html = await renderPage()
 
-    expect((html.match(/class="system-tab"/g) ?? []).length).toBe(10)
+    expect((html.match(/class="system-tab"/g) ?? []).length).toBe(11)
+    expect(html).toContain('登录锁定')
     expect(html).toContain('角色权限设置')
     expect(html).toContain('双高管理平台机器人')
   })
